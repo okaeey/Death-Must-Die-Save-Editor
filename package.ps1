@@ -5,7 +5,7 @@ if(!$Output){$Output=Join-Path $root 'out'}
 & "$root\build.ps1" -Output $Output
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$archive=Join-Path $Output 'DeathWorkshop-1.0.0-Windows.zip'
+$archive=Join-Path $Output 'DeathWorkshop-1.0.1-Windows.zip'
 $tmp=$archive+'.'+[Guid]::NewGuid().ToString('N')+'.pending'
 $files=[ordered]@{'DeathWorkshop.exe'="$Output\DeathWorkshop.exe";'DeathWorkshop.exe.config'="$Output\DeathWorkshop.exe.config";'Newtonsoft.Json.dll'="$Output\Newtonsoft.Json.dll";'README.md'="$root\README.md";'USER_GUIDE.md'="$root\USER_GUIDE.md";'THIRD-PARTY-NOTICES.txt'="$root\THIRD-PARTY-NOTICES.txt";'RELEASE_NOTES.md'="$root\RELEASE_NOTES.md";'LICENSE'="$root\LICENSE";'BUILDING.md'="$root\BUILDING.md";'dependencies.json'="$root\dependencies.json"}
 try{

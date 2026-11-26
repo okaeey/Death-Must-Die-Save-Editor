@@ -36,12 +36,12 @@ namespace DeathWorkshop
                     }else {
                         int limit=s.Limit(tier,db.AllowExperimental);
                         Data.Require(n<=limit,s.Name+" exceeds the "+(db.AllowExperimental?"experimental":"default")+" evidence range of "+limit+" levels. "+s.Policy.Reason+
-                            (!db.AllowExperimental && n<=s.Limit(tier,true)?" Enable experimental values in the main window to use this amount.":""));
+                            (!db.AllowExperimental && n<=s.Limit(tier,true)?" Enable Allow experimental values under Advanced modifier settings to use this amount.":""));
                         if(n>s.Limit(tier))warnings.Add(s.Name+" uses experimental levels ("+n+"). "+s.Policy.Reason);
                     }
                 }
                 Data.Require(n>=1,"Use one or more whole affix levels. Remove the affix for zero. Penalties use their own signed effect definitions.");
-                extendedFrequency|=s.Policy.Family=="Action frequency" && n>s.Peak(tier);
+                extendedFrequency|=s.Policy.Family=="Action frequency" && n>Math.Max(1,s.Peak(tier));
                 extraHits|=s.Policy.Family=="Entity or hit count" && s.Step>0;
                 long points=(long)n*s.Cost[tier];
                 value+=points;

@@ -25,6 +25,8 @@ namespace DeathWorkshop
         internal readonly List<EffectParameter> Parts=new List<EffectParameter>();
         internal string Prefix,Suffix,Source,Search,Text,RawText;
         internal bool WordingUnverified;
+        internal string RecoveredDescription, RecoveredKind;
+        internal bool NoAttachedAbility;
         string hieroglyphCharge;
         bool fixedMasterOffer;
         internal string HieroglyphCharge=>hieroglyphCharge;
@@ -66,17 +68,27 @@ namespace DeathWorkshop
             string name=null;
             if(st.Special && names.TryGetValue(st.Code,out var special))name=Plain(special);
             if(string.IsNullOrWhiteSpace(name) && Inline.IsMatch(Text)){
-                name=Regex.Replace(Inline.Replace(Text,""),@"\s+"," ").Trim();
+                var matches=Inline.Matches(Text);
+                name=Inline.Replace(Text,m=>{
+                    if(matches.Count>1 && m.Index>0){
+                        var f=m.Groups[2].Value.Split('|');
+                        int abIdx=int.Parse(m.Groups[1].Value,Culture);
+                        var p=Parts.FirstOrDefault(x=>x.Ability==abIdx && x.Id==f[0]);
+                        if(p!=null && p.Growth==0 && f.Length>=2){
+                            float v=p.Base*(float)Factor(f);
+                            return Signed(v,f[1],f.Contains("s"))+(f.Contains("%")?"%":"");
+                        }
+                    }
+                    return "";
+                });
+                name=Regex.Replace(name,@"\s+"," ").Trim();
                 int aside=name.IndexOf(" (",StringComparison.Ordinal);if(aside>0)name=name.Substring(0,aside);
             }
             Source=string.IsNullOrWhiteSpace(name)?"Definition name; gameplay description may be incomplete.":"English name or wording from the installed game.";
             if(!string.IsNullOrWhiteSpace(name))st.Name=name;
             WordingUnverified=string.IsNullOrWhiteSpace(Text) || Text=="Text" ||
                 (Text.Length>=8 && Text.Count(char.IsLetter)*4<Text.Length);
-            if(WordingUnverified){
-                st.Name+=" · Unverified description";
-                Source="The installed English description is absent, a placeholder, or unreadable. Game behavior is unverified for this entry.";
-            }
+            if(WordingUnverified)Source="The installed English description is absent, a placeholder, or unreadable.";
             switch(st.Code){
                 case "AncientHieroglyph1": hieroglyphCharge="Rerolls";break;
                 case "AncientHieroglyph2": hieroglyphCharge="Banishes";break;
@@ -88,12 +100,72 @@ namespace DeathWorkshop
                 WordingUnverified=false;
                 Source="Effect identified from the installed game handler. The original English description is incomplete.";
             }
+            NoAttachedAbility=string.IsNullOrEmpty(st.Ability) && Parts.Count==0;
+            Recover(st);
             if(st.Simple && st.Step<0)st.Name+=" (reduction)";
-            Search=string.Join(" ",new[]{st.Name,legacy,st.Code,Prefix,Suffix,Text,st.Group,st.Policy.Family,
-                st.Code=="h"?"maximum health hit points life":st.Code=="e"?"dodge avoidance":"",st.IsRarityRoll?"blessings rarity chance":""});
+            PolishNames(st);
+            Search=string.Join(" ",new[]{st.Name,legacy,st.Code,Prefix,Suffix,NoAttachedAbility?null:Text,RecoveredDescription,st.Group,st.Policy.Family,
+                st.Code=="h"?"maximum health hit points life":st.Code=="e"?"dodge avoidance":"",
+                st.Code=="TheCode"?"enemy life health reduction":st.Code=="LeatherBelt1"?"attack damage":st.Code=="LeatherBelt2"?"maximum life health":"",
+                st.Code=="msrarm"||st.Code=="msrarm-"?"mythic master upgrade rarity":st.Code=="CrescentAmulet"?"dash sickle":"",
+                st.IsRarityRoll?"blessings rarity chance":""});
         }
+        void PolishNames(Stat st)
+        {
+            switch(st.Code){
+                case "BlackPearl": st.Name="Darkness (Black Pearl)";break;
+                case "Sloth1": st.Name="Sloth: No Shard Pull";break;
+                case "Sloth2": st.Name="Sloth: No Skill Slots";break;
+                case "Sloth3": st.Name="Sloth: Stacking Damage";break;
+                case "msrarm": st.Name="Blessing Upgrades to Master";break;
+                case "msrarm-": st.Name="Blessing Upgrades to Master (duplicate · msrarm-)";break;
+                case "thr%_e": st.Name="Shorter Enemy Barriers";break;
+                case "-thr%_e": st.Name="Shorter Enemy Barriers (major)";break;
+                case "thr%_e-": st.Name="Longer Enemy Barriers (penalty)";break;
+                case "LeatherBelt1": st.Name="Strength (Attack Damage)";break;
+                case "LeatherBelt2": st.Name="Stamina (Maximum Life)";break;
+                case "cnt": st.Name="Projectiles Count (all skills)";break;
+                case "sv%": st.Name="Skill Projectile Velocity";break;
+                case "dsum%": st.Name="Summon Damage (unique · 1.4%/lvl)";break;
+                case "msp": st.Name="Movement Speed (legacy · msp)";break;
+                case "dchg": st.Name="Dash Charges & Recharge Speed";break;
+                case "dchg-": st.Name="Dash Charges & Recharge Speed (inverted)";break;
+                case "drng%": st.Name="Dash Distance";break;
+                case "drng%-": st.Name="Dash Distance (reduction)";break;
+                case "v%": st.Name="Projectile Velocity";break;
+                case "v%-": st.Name="Projectile Velocity (reduction)";break;
+            }
+        }
+        void Recover(Stat st)
+        {
+            if(NoAttachedAbility){
+                Source="Confirmed no-op in build 21650210: empty ability list and no active gameplay hook in Death.dll.";
+                return;
+            }
+            switch(st.Code){
+                case "enemhp%": RecoveredDescription="Raises enemy maximum Life while this modifier is active.";st.Name="Enemy Health";break;
+                case "enemhp%-": RecoveredDescription="Lowers enemy maximum Life while this modifier is active.";st.Name="Enemy Health (reduction)";break;
+                case "TheCode": RecoveredDescription="Lowers enemy maximum Life while this modifier is active.";st.Name="The Code";break;
+                case "sumcnt-": RecoveredDescription="Lowers the active summon limit for skills that use it.";st.Name="Summon Limit (reduction)";break;
+                case "s%": RecoveredDescription="Increases weapon attack speed and the rate at which cooldowns recover.";st.Name="Attack Speed & Faster Cooldowns";break;
+                case "BookOfTheDead": RecoveredDescription="Summons allied skeletons when gained. Fallen skeletons can respawn. The damage, attack time, and area below apply to the skeletons' attacks.";RecoveredKind="Summon";break;
+                case "ColorlessRainbow": RecoveredDescription="Turns the game view grayscale while the effect is active, including outside a run.";RecoveredKind="Visual effect";break;
+                case "TheEagler": RecoveredDescription="Deals extra damage to minibosses and bosses.";RecoveredKind="Conditional bonus";break;
+                case "TheEightColorStaff": RecoveredDescription="When an eligible Strike fires, it has a chance to fire again. The repeat cannot trigger another repeat through this effect.";RecoveredKind="Strike effect";break;
+                case "TheGoldenBow": RecoveredDescription="Increases your maximum Life while the modifier is active.";RecoveredKind="Passive bonus";break;
+                case "TrojanHorse": RecoveredDescription="After a delay, deals 1,000 damage to you (ignores Evasion, Armor, and Shields). Does not grant +500% global damage.";RecoveredKind="Triggered effect";break;
+            }
+            if(RecoveredDescription!=null){
+                if(RecoveredKind==null)RecoveredKind="Passive bonus";
+                WordingUnverified=false;
+                Source="Original explanation derived from this build's definition and the native handler. Shown numbers are the item parameters before applicable run modifiers.";
+            }
+        }
+
         internal decimal DisplayFactor(Stat st)
         {
+            if(st.Ability=="god_weight")return 100m;
+            if(st.Code=="dslot" || st.Code=="dslot-")return 1m;
             foreach(Match m in Inline.Matches(Text??"")){
                 var fields=m.Groups[2].Value.Split('|');
                 if(m.Groups[1].Value=="0" && fields[0]==st.Parameter)return Factor(fields);
@@ -110,16 +182,51 @@ namespace DeathWorkshop
         {return (signed && value>=0?"+":"")+value.ToString(format,Culture);}
         internal string Render(Stat stat,int levels,int tier)
         {
+            var lines=new List<string>(RenderEffects(stat,levels,tier));
+            foreach(var note in AdvisoryNotes(stat,levels,tier))lines.Add(note.text);
+            return string.Join(Environment.NewLine,lines);
+        }
+        internal string[] RenderEffects(Stat stat,int levels,int tier)
+        {
             if(hieroglyphCharge!=null){
                 float value=Parts.Single(p=>p.Id=="st1").At(levels,stat.Divisor[tier]);
-                return "+"+Math.Floor(value).ToString("0",Culture)+" "+hieroglyphCharge+
-                    Environment.NewLine+GenerationNote;
+                return new[]{"+"+Math.Floor(value).ToString("0",Culture)+" "+hieroglyphCharge};
             }
             if(fixedMasterOffer){
                 float points=Parts.Single(p=>p.Id=="val").At(levels,stat.Divisor[tier])*100;
-                return "+"+points.ToString("0.##",Culture)+" percentage points to the Master roll"+
-                    Environment.NewLine+"Stacks with other Master Offers bonuses. Extra levels leave this contribution fixed."+
-                    Environment.NewLine+GenerationNote;
+                return new[]{"+"+points.ToString("0.##",Culture)+" percentage points to the Master roll"};
+            }
+            if(NoAttachedAbility)
+                return new[]{"No gameplay effect in build 21650210 (no standalone ability or code hook). Other properties of its original item may still apply."};
+            if(RecoveredDescription!=null)
+                return stat.Special || stat.Code=="ColorlessRainbow"
+                    ? new[]{RecoveredDescription}.Concat(RecoveredValues(stat,levels,tier)).ToArray()
+                    : RecoveredValues(stat,levels,tier).ToArray();
+            float PartValue(string id,int ability=0)=>Parts.First(p=>p.Ability==ability && p.Id==id).At(levels,stat.Divisor[tier]);
+            string Pct(float value)=>Signed(value*100,"0.##",true)+"%";
+            switch(stat.Code){
+                case "thr%_e": case "thr%_e-": case "-thr%_e":
+                    return new[]{Pct(PartValue("per"))+" Enemy Barrier Length"};
+                case "wtim": case "wtim-":
+                    return new[]{Pct(PartValue("st1"))+" Time Offers"};
+                case "dslot": case "dslot-":
+                    return new[]{Signed((float)Math.Floor(PartValue("st1")),"0",true)+" Dash Slots"};
+                case "LeatherBelt1":{
+                    float per=PartValue("per");
+                    return new[]{Signed(per*100,"0.####",true)+" Strength ("+Pct(per)+" Attack Damage)"};
+                }
+                case "LeatherBelt2":{
+                    float hp=PartValue("val");
+                    return new[]{Signed(hp*0.1f,"0.####",true)+" Stamina ("+Signed(hp,"0.##",true)+" Maximum Life)"};
+                }
+                case "sv%":
+                    return new[]{Pct(PartValue("per"))+" Skill Projectile Velocity (Dash, Strike, Cast, Power)"};
+                case "drng%": case "drng%-":
+                    return new[]{Pct(PartValue("per",0))+" Dash Distance, "+Pct(PartValue("per",1))+" Dash Speed"};
+                case "v%": case "v%-":
+                    return new[]{Pct(PartValue("per",0))+" Projectile Velocity, "+Pct(PartValue("per",1))+" Tick Interval Speed"};
+                case "Sloth1":
+                    return new[]{"You can't pull experience shards. Also removes shard-magnet shrine and stone buffs on gain."};
             }
             var lines=new List<string>();bool missing=false;
             var description=Inline.Replace(WordingUnverified?"":Text??"",m=>{
@@ -130,27 +237,96 @@ namespace DeathWorkshop
                 return Signed(value,f[1],f.Contains("s"))+(f.Contains("%")?"%":"");
             });
             if(description!="" && description!="Text")lines.Add(description);
+            if(stat.Code=="JadeRabbit")lines.Add("Disables your primary Attack.");
+            if(stat.Code=="CrescentAmulet")lines.Add("Actual trigger: On Dash (not attack hits).");
             if(stat.Special)foreach(var p in Parts.Where(p=>!string.IsNullOrEmpty(p.Pattern))){
                 float v=p.At(levels,stat.Divisor[tier]);if(v==0)continue;
                 var parameter=Regex.Replace(p.Pattern,@"\{([^{}]+)\}",m=>ParameterText(m.Groups[1].Value,p,levels,stat.Divisor[tier]));
                 lines.Add(parameter);
             }
-            if(WordingUnverified)lines.Insert(0,"Gameplay description unverified. See modifier details for the installed definition.");
+            AppendVerifiedParameters(stat,levels,tier,lines);
+            if(WordingUnverified)lines.Insert(0,"The installed data does not explain how this effect behaves.");
             else if(lines.Count==0 || missing)lines.Add(stat.Simple?stat.Effect(levels,tier):"Gameplay wording unavailable. See modifier details.");
-            if(stat.Code=="e")lines.Add((100*NumericPolicy.Dodge(stat.Component(levels,tier))).ToString("0.##",Culture)+"% dodge from this amount alone.");
-            if(stat.IsRarityRoll && !WordingUnverified)lines.Add(stat.Target=="prl"?"Percentage points added to the Legend roll. One eligible choice can replace a Master offer.":"Percentage points added to this rarity roll. Locked offers take priority.");
+            return lines.ToArray();
+        }
+        void AppendVerifiedParameters(Stat stat,int levels,int tier,List<string> lines)
+        {
+            double div=stat.Divisor[tier];
+            float Val(string id,int ability=0)=>Parts.First(p=>p.Ability==ability && p.Id==id).At(levels,div);
+            string Sec(float v)=>v.ToString("0.##",Culture)+" sec.";
             switch(stat.Code){
+                case "ssum4":
+                    lines.Add("Skeleton Attack Area: "+FormatParameter("val100",Val("are",1)));break;
+                case "TerracottaAmulet":
+                    lines.Add("Attack Area: "+FormatParameter("val100",Val("are",1)));break;
+                case "AuraOfDarkness1":
+                    lines.Add("Interval: "+Sec(Val("int")));break;
+                case "CrystalBall":
+                    lines.Add("Higher-Tier Location Weight (Tier 2): "+Signed(Val("per",1)*100,"0.##",true)+"%");break;
+                case "DiabolicII":
+                    lines.Add("Burning Max-Life Damage: "+Signed(Val("per",1)*100,"0.##",true)+"%");break;
+                case "MermaidTear":
+                    lines.Add("Dash Speed: "+Signed(Val("per",1)*100,"0.##",true)+"%");break;
+                case "Shepherd":
+                    lines.Add("Movement Speed Duration: "+Sec(Val("dur",1)));break;
+                case "SnowswatchSnowman":
+                    lines.Add("Self-Freeze Cooldown: "+Sec(Val("col",1)));
+                    lines.Add("Self-Freeze Duration: "+Sec(Val("dur",1)));break;
+                case "DestructionGreaves":{
+                    var pow=Parts.FirstOrDefault(p=>p.Ability==0 && p.Id=="pow");
+                    if(pow!=null)lines.Add("Damage: "+ParameterText("val1",pow,levels,div));
+                    break;
+                }
+                case "Godrage":{
+                    int nth=Math.Max(1,(int)Math.Floor(Val("nth")));
+                    lines.Add("Trigger Frequency: Every "+nth+(nth==3?"rd":"th")+" attack hit");break;
+                }
+                case "Qareen":
+                    lines.Add("Cooldown: "+Sec(Val("col")));break;
+                case "TheWhiteWizard":
+                    lines.Add("Missiles: "+Math.Floor(Val("cnt")).ToString("0",Culture));break;
+                case "TheTomes":
+                    lines.Add("Respawn Cooldown: "+Sec(Val("col")));break;
+            }
+        }
+        internal IEnumerable<(string title,string text,bool attachToHeader)> AdvisoryNotes(Stat stat,int levels,int tier)
+        {
+            if(hieroglyphCharge!=null){yield return ("Ancient Hieroglyph",GenerationNote,false);yield break;}
+            if(fixedMasterOffer){
+                yield return ("Master Offers (fixed)","Stacks with other Master Offers bonuses. Extra levels leave this contribution fixed. "+GenerationNote,false);
+                yield break;
+            }
+            if(stat.Code=="sumcnt-"){
+                yield return ("Summon limit","The size of each summon burst is a separate input.",true);
+                yield break;
+            }
+            if(stat.Code=="TheEightColorStaff"){
+                float chance=Parts.Single(p=>p.Ability==0 && p.Id=="cha").At(levels,stat.Divisor[tier]);
+                if(chance>1)yield return ("Repeat chance","The repeat roll succeeds for eligible Strikes at this value.",false);
+                yield break;
+            }
+            if(stat.Code=="e")yield return ("Evasion and dodge chance",(100*NumericPolicy.Dodge(stat.Component(levels,tier))).ToString("0.##",Culture)+"% dodge from this amount alone.",false);
+            if(stat.IsRarityRoll && !WordingUnverified)
+                yield return (stat.Target=="prl"?"Legend Offers":"Offer rarity roll",
+                    stat.Target=="prl"?"Percentage points added to the Legend roll. Legend Offers can replace an eligible Master offer."
+                    :"Percentage points added to this rarity roll. Locked offers take priority.",false);
+            if(stat.Ability=="god_weight" && stat.Code!="Pathfinder-")
+                yield return ("God offer weight","Adjusts this god's relative selection weight (base weight is 100% per unlocked god). Values of -100% or lower drop the god's weight to zero.",stat.Special);
+            switch(stat.Code){
+                case "cnt":
+                    yield return ("Global projectile count","Adds to projectile count across all skill groups (Attacks, Strikes, Casts, Powers, Dashes, and Summons) before the game truncates the total to a whole count. Only skills that use projectile count spawn extra projectiles.",false);
+                    break;
                 case "acnt":
                 case "ccnt":
                 case "dcnt":
                 case "pcnt":
-                    lines.Add("Adds to the projectile count of the matching skill group before the game truncates the total to a whole count. Only skills that use this count spawn extra projectiles.");
+                    yield return ("Projectile count","Adds to the projectile count of the matching skill group before the game truncates the total to a whole count. Only skills that use this count spawn extra projectiles.",false);
                     break;
                 case "sumcnt":
-                    lines.Add("Raises the summon limit for skills that use this stat. The size of each summon burst is a separate input.");
+                    yield return ("Summon limit","Raises the summon limit for skills that use this stat. The size of each summon burst is a separate input.",false);
                     break;
                 case "as%":
-                    lines.Add("Weapon attack interval uses its base time divided by effective attack speed. Animation and scheduling can affect the actual attacks per second.");
+                    yield return ("Attack speed","Weapon attack interval uses its base time divided by effective attack speed. Animation and scheduling can affect the actual attacks per second.",false);
                     break;
                 case "debl%":
                 case "debl%-":
@@ -160,20 +336,123 @@ namespace DeathWorkshop
                 case "deal%-":
                 case "adeal%":
                 case "sdeal%":
-                    lines.Add("The condition includes targets at exactly 50% life.");
+                    yield return ("50% life condition","The condition includes targets at exactly 50% life.",false);
+                    break;
+                case "TheQuest":
+                    yield return ("80% life condition","The condition includes targets at exactly 80% life.",false);
                     break;
                 case "deu%":
                 case "deu%-":
                 case "adeu%":
                 case "sdeu%":
-                    lines.Add("The game checks whether the target is at full life when the hit is calculated.");
+                    yield return ("Full life condition","The game checks whether the target is at full life when the hit is calculated.",false);
                     break;
                 case "soga1":
-                    lines.Add("Checks when an enemy starts an attack. Chance and damage shown here are the ability's inputs before run modifiers.");
+                    yield return ("Dark Revenge","Checks when an enemy starts an attack. Chance and damage shown here are the ability's inputs before run modifiers.",true);
+                    break;
+                case "TheCode":
+                    yield return ("The Code","Lowers enemy maximum Life via Ability_MonsterStatMultiplier (without resistance scaling). Original in-game joke text: "+Text,false);
+                    break;
+                case "msrarm":
+                    yield return ("Master blessing upgrades","Unlocks Master-rarity blessing upgrades during a run (Ability_UnlockMythicUpgrades). Extra levels do not change this toggle.",false);
+                    break;
+                case "msrarm-":
+                    yield return ("Duplicate toggle (msrarm-)","Identical in gameplay to msrarm: both call Ability_UnlockMythicUpgrades (VoteCanUpgradeRarityToMythic) with no parameters, despite the trailing '-' code.",false);
+                    break;
+                case "thr%_e":
+                case "thr%_e-":
+                case "-thr%_e":
+                    yield return ("Enemy Barrier length","Modifies enemies' posture/Barrier threshold (HitStunDmgThreshold), scaled per enemy by (1 - LoseLifeResistance). Negative values shorten enemy Barriers so they stagger sooner; positive values make Barriers longer.",false);
+                    break;
+                case "LeatherBelt1":
+                    yield return ("Strength (Attack Damage)","Real combat stat: each +1 Strength adds +1% Attack Damage (P.Weapon PowerPercent mult). Authored on the Leather Belt unique.",false);
+                    break;
+                case "LeatherBelt2":
+                    yield return ("Stamina (Maximum Life)","Real combat stat: each +1 Stamina adds +10 Maximum Life (P Health base). Authored on the Leather Belt unique.",false);
+                    break;
+                case "Sloth1":
+                    yield return ("Sloth: No Shard Pull","Reduces Pull Area by -9,999 and immediately strips the ss_collect (shrine) and stone_collecting (magnet stone) shard-collection buffs whenever gained.",true);
+                    break;
+                case "Pathfinder-":
+                    yield return ("Pathfinder","Applies four native effects: -999 Rerolls, -999 Banishes, -999 Alterations (Ability_FudgeStat), and -100 Fates offer weight (Ability_GodWeight).",true);
+                    break;
+                case "sv%":
+                    yield return ("Skill Projectile Velocity","Scales projectile velocity for Dash, Strike, Cast, and Power skills (excludes primary Weapon Attacks and Summons).",false);
+                    break;
+                case "drng%":
+                case "drng%-":
+                    yield return ("Dash Distance & Speed","Adjusts both Dash Distance (P.Dash dis) and Dash animation speed (P.Dash spd at half the opposite rate) so dash pacing scales with distance.",false);
+                    break;
+                case "v%":
+                case "v%-":
+                    yield return ("Velocity & Interval Speed","Scales both global Projectile Velocity (vlc) and Interval Speed (ispd, 40% as strong), making interval-based damage and heal effects tick faster (or slower when negative).",false);
+                    break;
+                case "CrystalBall":
+                    yield return ("Location rarity weights","Applies two Ability_MapObjectWeightModifier effects: power=1 (+10% per level) and power=2 (+3% per level).",true);
+                    break;
+                case "PowerPlayer":
+                    yield return ("Conversion breakdown","Damage converts from both Attack and Strike at 90%. Critical Chance, Attack Speed (to Power Cooldown Speed), Count, and Area convert from Attack only at 100%.",true);
+                    break;
+                case "SnowswatchCandyCane":
+                    yield return ("Cosmetic weapon tint","Also applies the Serenity weapon color tint while equipped (Ability_SetWeaponColorVariant).",true);
+                    break;
+                case "SnowswatchSnowman":
+                    yield return ("Snowman mechanics","Grants Damage Reduction (not Armor) on a 30 sec cooldown, while the self-Freeze effect runs on a separate fixed 60 sec cooldown for 6 sec.",true);
+                    break;
+                case "TheCaterpillar":
+                    yield return ("Cocoon mechanics","In build 21650210, the -300% Movement Speed penalty omits the 8-hit counter (triggers on the first hit, 20 sec cooldown) and no attack-disable ability is attached.",true);
+                    break;
+                case "CrescentAmulet":
+                    yield return ("Trigger discrepancy","In build 21650210, Crescent's ability uses trigger=nth_dash instead of an attack-hit trigger, so Sickles fire when dashing.",true);
+                    break;
+                case "TheTomes":
+                    yield return ("The Tomes","Summons orbiting Tomes via Ability_RockCurtain that circle you, damage enemies on contact, and respawn after a 1 sec cooldown.",true);
+                    break;
+                case "TrojanHorse":
+                    yield return ("Trojan","Original dev-note localization: "+Text,true);
+                    break;
+                case "BloodReign":
+                    yield return ("Rain of Blood mechanics","In build 21650210, this effect triggers on Strike activations (10% chance, 1 sec cooldown) and heals flat Life (val) rather than a percentage of damage dealt (per is 0).",true);
+                    break;
+                case "TheBlindWood":
+                    yield return ("Permanent stacks","Applies permanent stackable TheBlindWood debuffs (stack cap raised by +9,999).",true);
+                    break;
+                case "SoftTowel":
+                    yield return ("Not attacking delay","Activates after 0.2 sec without attacking (o_not_attacking).",true);
                     break;
             }
-            return string.Join(Environment.NewLine,lines);
         }
+        IEnumerable<string> RecoveredValues(Stat stat,int level,int tier)
+        {
+            float Value(string id,int ability=0)=>Parts.Single(p=>p.Ability==ability && p.Id==id).At(level,stat.Divisor[tier]);
+            string Percent(float value)=>Signed(value*100,"0.##",true)+"%";
+            switch(stat.Code){
+                case "enemhp%": case "enemhp%-": case "TheCode":
+                    yield return Percent(Value("per"))+" Enemy Life";break;
+                case "sumcnt-":
+                    yield return Signed(Value("val"),"0.##",true)+" Summon Limit";break;
+                case "s%":
+                    yield return Percent(Value("per"))+" Attack Speed, "+Percent(Value("per",1))+" Cooldown Speed";break;
+                case "TheEagler":
+                    yield return "Damage against minibosses and bosses: "+Percent(Value("per"));break;
+                case "TheGoldenBow":
+                    yield return "Maximum Life: "+Percent(Value("per"));break;
+                case "TheEightColorStaff":
+                    float chance=Value("cha");
+                    yield return "Repeat chance: "+Signed(chance*100,"0.##",false)+"%";
+                    break;
+                case "BookOfTheDead":
+                    foreach(var p in Parts.Where(p=>!string.IsNullOrEmpty(p.Pattern)))
+                        yield return Regex.Replace(p.Pattern,@"{([^{}]+)}",m=>ParameterText(m.Groups[1].Value,p,level,stat.Divisor[tier]));
+                    yield return "Skeleton Attack Area: "+FormatParameter("val100",Value("are",1));
+                    break;
+                case "TrojanHorse":
+                    yield return "Delay: "+Value("col").ToString("0.##",Culture)+" sec.";
+                    yield return "Self Damage: 1,000";
+                    break;
+            }
+        }
+
         internal string ParameterText(string format,EffectParameter part,int levels,double divisor)
         {
             if(part.Id!="pow" || format=="inv" || format=="neg")return FormatParameter(format,part.At(levels,divisor));
@@ -223,7 +502,7 @@ namespace DeathWorkshop
             }
             if(!stat.Simple || stat.Step==0)return null;
             decimal factor=stat.Display.DisplayFactor(stat);
-            string unit=stat.IsRarityRoll?"percentage points":stat.Percent?"%":stat.Weight?"weight":stat.Code=="e"?"raw evasion":"";
+            string unit=stat.IsRarityRoll || stat.Ability=="god_weight"?"%":stat.Percent?"%":stat.Weight?"weight":stat.Code=="e"?"raw evasion":"";
             var whole=new[]{"reroll","banish","skip","revivals","boon_slot"}.Contains(stat.Ability);
             if(whole)unit=stat.Name;
             string label=stat.Special && stat.Parameter=="cha"?"Desired chance":stat.Special && stat.Ability=="heal_self_flat"?"Desired healing":"Desired bonus";
@@ -231,12 +510,30 @@ namespace DeathWorkshop
                 (decimal)stat.Amount*factor/divisor,(decimal)stat.Step*factor/divisor);
         }
         internal decimal Amount(int level)=>start+(level-1)*step;
+        internal int Precision=>Math.Abs(step)>0m && Math.Abs(step)<0.01m?3:2;
         internal string Format(int level)=>Format(Amount(level));
         internal static string Format(decimal value)=>value.ToString("0.############################",CultureInfo.InvariantCulture);
+        internal string FormatClean(int level,bool thousands=false)=>FormatClean(Amount(level),Precision,thousands);
+        internal string FormatClean(decimal value,bool thousands=false)=>FormatClean(value,Precision,thousands);
+        internal static string FormatClean(decimal value,int decimals,bool thousands=false)
+        {
+            decimal rounded=decimal.Round(value,decimals,MidpointRounding.AwayFromZero);
+            if(rounded==0m)rounded=0m;
+            string frac=decimals>0?"."+new string('#',decimals):"";
+            return rounded.ToString((thousands?"#,##0":"0")+frac,CultureInfo.InvariantCulture);
+        }
         internal int LevelFor(decimal requested,Stat stat,int tier,int maximum,bool atLeast)
         {
             Data.Require(!Whole || requested==decimal.Truncate(requested),"Enter a whole number for this modifier.");
             decimal ideal=1+(requested-start)/step;
+            decimal nearestInt=decimal.Round(ideal,0,MidpointRounding.AwayFromZero);
+            if(Math.Abs(ideal-nearestInt)<=0.000000000001m)ideal=nearestInt;
+            if(!Whole && maximum>=1){
+                decimal eps=Precision>=3?0.0005m:0.005m;
+                decimal maxAmount=Amount(maximum);
+                if(requested==decimal.Round(maxAmount,Precision,MidpointRounding.AwayFromZero) && Math.Abs(requested-maxAmount)<=eps)
+                    ideal=maximum;
+            }
             Data.Require(ideal>=0.5m && ideal<=(decimal)maximum+0.5m,
                 "That bonus is outside the active editor range. See the limits below.");
             int level=Math.Max(1,(int)(atLeast?decimal.Ceiling(ideal):decimal.Round(ideal,0,MidpointRounding.AwayFromZero)));

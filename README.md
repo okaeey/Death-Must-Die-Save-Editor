@@ -1,6 +1,6 @@
 # Death Workshop
 
-Death Workshop **1.0.0** is a standalone item generator and inventory editor for **Death Must Die**.
+Death Workshop **1.0.1** is a standalone item generator and inventory editor for **Death Must Die**.
 
 ## Before you use it
 
@@ -27,15 +27,15 @@ Keep the game closed while applying changes. If Steam Cloud reports a conflict, 
 
 ## Features
 
-- Create custom items or edit existing equipment.
-- Search for modifiers, enter desired bonuses and preview the actual item contribution.
-- Customize supported values in advanced mode and reuse item builds as presets.
+- Create custom items or edit existing equipment in a dark-themed workspace with class and location browsing.
+- Search for modifiers with status badges and filters, enter desired bonuses, inspect `ⓘ` mechanics notes and preview the actual item contribution.
+- Customize supported values, rounding and optional experimental ceilings in advanced modifier settings, and reuse item builds as presets.
 - Send new items to free backpack or stash slots, and recover a saved profile from an editor backup.
 - Find the game and save profiles automatically or choose folders manually.
 
 ## Download and install
 
-Once the release is published, download **DeathWorkshop-1.0.0-Windows.zip** from the repository’s **Releases** tab. Extract the entire archive and open **DeathWorkshop.exe**. Keep the DLL and configuration file beside it.
+Once the release is published, download **DeathWorkshop-1.0.1-Windows.zip** from the repository’s **Releases** tab. Extract the entire archive and open **DeathWorkshop.exe**. Keep the DLL and configuration file beside it.
 
 Death Workshop requires **.NET Framework 4.8** and the supported game installation. The editor runs locally and needs no developer tools, Death Workshop account or internet connection.
 

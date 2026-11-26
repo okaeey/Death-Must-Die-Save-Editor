@@ -14,6 +14,48 @@ namespace DeathWorkshop
         internal static RangePolicy For(Stat s)
         {
             if(s.Special && s.FixedComponents)return new RangePolicy("Fixed parameters",0,0,"All ability parameters have zero growth. Extra levels change the item's price. Default endpoints and price-limited experimental endpoints are checked in Unity.");
+            if(s.SpecialScaleKind!=null){
+                switch(s.SpecialScaleKind){
+                    case "pure_damage":
+                        return new RangePolicy("Special damage",100000,5000000,"Only base damage (min/max power) scales with level while counts, areas, speeds, intervals, and cooldowns remain fixed. Default caps max base damage at 100,000; experimental extends to 5,000,000 (staying below the game tooltip's 1E+07 scientific-notation threshold and within exact binary32 precision and price bounds).");
+                    case "summon_pool":
+                        return new RangePolicy("Summon stats",100000,5000000,"Only summon maximum Life and base attack damage scale with level while summon count, cooldown, speed, and area remain fixed. Default caps the largest growing base component at 100,000; experimental extends to 5,000,000.");
+                    case "world_weight":
+                        return new RangePolicy("World weight",200,2000,"Adds positive multiplicative location-rarity weights (Tier 1 and Tier 2) via StatRules.ApplyModifier into ChunkGenerator's weighted set. Default caps Tier 1 modifier at +20,000%; experimental extends to +200,000%.");
+                    case "burn_damage":
+                        return new RangePolicy("Special damage",1000,10000,"Scales Burning damage and Burning max-Life damage percentage (clamped to [0,1] by DamageRules.CalculateLifeLossStatAgainst) while Burning application remains fixed. Default caps Burning power at +100,000%; experimental extends to +1,000,000%.");
+                    case "damage_mult":
+                        return new RangePolicy("Special damage",100,1000,"Scales both outgoing damage and incoming damage multiplier via positive additive passes (1 + mod). Default caps outgoing damage at +10,000% (+3,333% incoming); experimental extends to +100,000%.");
+                    case "madness_speed":
+                        return new RangePolicy("Action frequency",3,40,"Scales both Attack Damage and Attack Speed while not in form. Default caps Attack Speed at +300% (750 levels) to match action-frequency limits; experimental extends to +4,000% (10,000 levels) with positive StatRules.ScaleTime denominators.");
+                    case "dash_distance_special":
+                        return new RangePolicy("Movement",5,400,"Scales Dash Distance upward and Dash animation speed downward via positive multiplicative passes (1/(1+0.5*lvl)). Default caps Dash Distance at +500% (5 levels) to avoid multi-second dash locks; experimental extends to +40,000% (400 levels).");
+                    case "snowglobe_speed":
+                        return new RangePolicy("Action frequency",3,100,"Scales Cast Damage, Cooldown Speed, Area, and Duration while Exalted. Default caps at +300% (30 levels) to match action-frequency bounds; experimental extends to +10,000% (1,000 levels).");
+                    case "damage_reduction_cliff":
+                        return new RangePolicy("Damage reduction",1,190,"DamageEx.WithDamageReduction multiplies incoming damage by (1 - reduction) without clamping. Default stops at Level 1 (95% DR) because Level 2+ exceeds 100% DR and inverts incoming hits into healing; experimental extends to 200 levels (+100,000 Armor) with finite loader/price verification.");
+                    case "caterpillar_armor":
+                        return new RangePolicy("Armor",1000000,5000000,"Effect_StatChange reads only flat Armor (+2,000/level) on ability 1; ability 2 uses pass=perc with fixed -300% Movement Speed and ignores its val column. Default caps Armor at 1,000,000 (500 levels); experimental extends to 5,000,000 (2,500 levels).");
+                    case "death_adder_kill":
+                        return new RangePolicy("On-event chance",1,10,"Scales instant-kill chances on Strike hits against Minions, Elites, and Bosses. Default caps Minion kill chance at 100% (100 levels) so AbilityTrigger.LoopProbabilityStat stays single-activation; experimental extends to 1,000 levels (10% Elite, 1% Boss) where excess Minion chance queues repeated callbacks.");
+                    case "summon_cap":
+                        return new RangePolicy("Summon cap",96,1920,"Scales Cast-triggered Skeleton summon chance and maximum active Skeleton count (+12/level). Default caps at 8 levels (40% chance, 96 max Skeletons, within vanilla Terracotta Amulet's 100 cap); experimental extends to 160 levels (1,920 max Skeletons) where sustained entity load is unmeasured.");
+                    case "flying_carpet":
+                        return new RangePolicy("Movement",4,170,"Scales Movement Speed (+100%/level) and buff duration (+3 sec/level) on a fixed 20 sec cooldown. Default caps at 4 levels (+400% speed, 12 sec) so buffs stay non-overlapping and match movement bounds; experimental extends to 170 levels.");
+                    case "shepherd":
+                        return new RangePolicy("Movement",4,250,"Scales non-stacking Shepherd Attack Speed buff duration (+10 sec/level) and level-up Movement Speed (+10%/level for fixed 6 sec). Default caps Movement Speed at +400% (40 levels); experimental extends to 250 levels.");
+                    case "fire_trails":
+                        return new RangePolicy("Fire trails",3,10,"Scales Fire Trail trigger chance (+20%/level via LoopProbabilityStat) and travel range (+2.4/level) with fixed count (3). Default caps at 15 levels (300% chance, 36 range); experimental extends to 50 levels (1,000% chance, 120 range).");
+                    case "boon_slot_special":
+                        return new RangePolicy("Boon slots",10,100,"Adds +1 Dash Slot per level (resizing BoonManager's slot array) while removing Attack, Strike, Cast, Power, and Summon slots (-999/level, clamped to 0). Default caps at 10 levels (+10 Dash Slots); experimental extends to 100 levels to prevent oversized slot-array UI allocation.");
+                    case "dash_distance_dual":
+                        return new RangePolicy("Movement",4,12,"Scales Dash Distance and opposite-sign half-rate Dash animation speed via multiplicative passes (strictly positive denominator for negative values). Default caps Distance change at 400%; experimental extends to 1,200%.");
+                    case "dual_speed":
+                        return new RangePolicy("Action frequency",3,8,"Scales both Weapon Attack Speed (+0.2%/level) and global Cooldown Speed (+0.3%/level). Default caps Cooldown Speed at +300% (1,000 levels); experimental extends to +800% (2,666 levels).");
+                    case "velocity_interval":
+                        return new RangePolicy("Action frequency",3,8,"Scales both global Projectile Velocity (±10%/level) and Tick Interval Speed (±4%/level) via multiplicative passes. Default caps Interval Speed change at 300%; experimental extends to 800%.");
+                }
+            }
             if(s.AuthoredOnly) return new RangePolicy("Scripted ability",0,0,"Available levels are 1, installed same-tier template and slot examples, and individually tested levels. Context, triggers and secondary parameters may change with levels.");
             if(s.Ability=="apply_status" && s.ReviewedSpecial) return new RangePolicy("Status application",1,3,"Only the event chance grows. Duration, stacks and counts stay fixed in the ability data. Secondary effects and luck depend on the run.");
             if(s.Code=="e" || s.Code=="e-") return new RangePolicy("Raw evasion",1000000,10000000,"The dodge curve has a positive denominator for positive raw totals. Negative totals give zero. The endpoints were exercised in the game.");

@@ -119,12 +119,13 @@ namespace DeathWorkshop
         {
             var m=ReadManifest(folder);return DateTimeOffset.Parse((string)m["Utc"]).LocalDateTime.ToString("G")+"  ·  "+(string)m["Purpose"];
         }
-        internal void Commit(Catalog catalog,string name,SaveDocument doc)
+        internal void Commit(Catalog catalog,string name,SaveDocument doc,ReviewedWrite reviewed=null)
         {
-            Data.Require(doc.Changes.Count>0,"There are no staged changes.");
+            reviewed=reviewed??new ReviewedWrite(doc,name);
+            reviewed.Verify(doc,name);
             string path=Slot(name);
             doc.ValidateStaged(catalog);
-            Transaction(catalog.Install,path,doc.Fingerprint,()=>doc.Encode(),"Before editing "+name);
+            Transaction(catalog.Install,path,doc.Fingerprint,()=>reviewed.Bytes,"Before editing "+name);
         }
         internal void Restore(Installation installation,string name,string folder)
         {

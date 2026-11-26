@@ -1,3 +1,9 @@
+# 1.0.1
+
+- Updated dark UI and inventory layout with a resizable Locations panel, hero names beside loadouts, an item **Class** column, and cleaner item previews with hover tooltips.
+- Improved Item Editor workflow separating adding and editing modifiers, with cleaner value formatting, visible allowed ranges, clearer modifier badges and filters, and experimental values grouped under **Advanced modifier settings**.
+- Improved modifier descriptions, unit consistency, and editable ranges for supported special modifiers.
+
 # 1.0.0 — Initial Public Release
 
 - Create custom items and edit existing equipment for the supported Steam version of Death Must Die.

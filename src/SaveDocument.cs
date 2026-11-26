@@ -10,12 +10,13 @@ namespace DeathWorkshop
 {
     internal sealed class Container
     {
-        internal string Name;
+        internal string Name,CharacterCode,DisplayName;
         internal JArray Slots;
         internal bool Writable,Equipment;
         internal int Stash=-1;
         internal int Free=>Slots.Count(s=>(bool)s["IsEmpty"]);
-        public override string ToString()=>Name+(Writable?"  ·  "+Free+" free":"");
+        internal string Label=>string.IsNullOrEmpty(DisplayName)?Name:DisplayName;
+        public override string ToString()=>Label+(Writable?"  ·  "+Free+" free":"");
     }
     internal sealed class SaveDocument
     {
@@ -26,7 +27,13 @@ namespace DeathWorkshop
         readonly bool bom;
         internal readonly Dictionary<ulong,JObject> Entries=new Dictionary<ulong,JObject>();
         internal readonly List<Container> Containers=new List<Container>();
-        internal readonly List<string> Changes=new List<string>();
+        SaveDocument opening;
+        readonly HashSet<ulong> duplicates=new HashSet<ulong>();
+        IReadOnlyList<ItemChange> staged;
+        bool changed;
+        SaveDocument Opening=>opening??(opening=new SaveDocument(Original));
+        internal IReadOnlyList<ItemChange> StagedChanges=>!changed?Array.Empty<ItemChange>():staged??(staged=CompareStaged());
+        void MarkChanged(){changed=true;staged=null;}
         readonly List<JObject> stashes=new List<JObject>();
         readonly HashSet<int> dirtyStashes=new HashSet<int>();
         internal JArray RepoEntries=>Data.Array(Profile["PlayerRepoState"],"Entries");
@@ -66,10 +73,11 @@ namespace DeathWorkshop
             }
             Grid("Library",Profile["LibraryState"],false);
             foreach(var hero in Data.Array(Profile,"InventoryData")){
+                string charCode=Data.String(hero,"CharacterCode");
                 var charData=Data.Object(Data.String(hero,"Json")); var states=Data.Array(charData,"LoadoutStates");
                 for(int i=0;i<states.Count;i++)
-                    Add(Data.String(hero,"CharacterCode")+" · Loadout "+(i+1),states[i],false,-1,true);
-                Add(Data.String(hero,"CharacterCode")+" · Legacy equipment",charData["EquipmentState"],false,-1,true);
+                    Add(charCode+" · Loadout "+(i+1),states[i],false,-1,true,charCode);
+                Add(charCode+" · Legacy equipment",charData["EquipmentState"],false,-1,true,charCode);
             }
         }
         void Grid(string name,JToken grid,bool writable,int stash=-1)
@@ -78,7 +86,7 @@ namespace DeathWorkshop
             Data.Require(w>=0 && h>=0 && (long)w*h==Data.Array(grid,"ItemSlots").Count,"Invalid grid dimensions: "+name);
             Add(name,grid,writable,stash,false);
         }
-        void Add(string name,JToken state,bool writable,int stash,bool equipment)
+        void Add(string name,JToken state,bool writable,int stash,bool equipment,string characterCode=null)
         {
             Data.Require(Data.Array(state,"Items").Count==0,"Legacy inline items require a different save adapter.");
             var slots=Data.Array(state,"ItemSlots");
@@ -86,10 +94,10 @@ namespace DeathWorkshop
                 bool empty=Data.Flag(slot,"IsEmpty");ulong id=Data.Id(slot["Id"]);
                 Data.Require(empty?id==0:Entries.ContainsKey(id),"Broken slot reference in "+name+".");
             }
-            if(slots.Count>0) Containers.Add(new Container{Name=name,Slots=slots,Writable=writable,Stash=stash,Equipment=equipment});
+            if(slots.Count>0) Containers.Add(new Container{Name=name,CharacterCode=characterCode,Slots=slots,Writable=writable,Stash=stash,Equipment=equipment});
         }
         internal JObject At(Container c,int index)=>Data.Flag(c.Slots[index],"IsEmpty")?null:Entries[Data.Id(c.Slots[index]["Id"])];
-        internal void Insert(Catalog db,Container dest,JObject item,int count)
+        internal void Insert(Catalog db,Container dest,JObject item,int count,bool duplicate=false)
         {
             Data.Require(Containers.Contains(dest)&&dest.Writable,"Choose a backpack or stash page.");
             Rules.Validate(db,item);
@@ -102,9 +110,10 @@ namespace DeathWorkshop
                 ulong id=checked(LastId+1); Profile["PlayerRepoState"]["LastId"]["_value"]=id;
                 RepoEntries.Add(new JObject{["Id"]=Data.IdObject(id),["Item"]=copy});
                 Entries.Add(id,copy);slot["IsEmpty"]=false;slot["Id"]["_value"]=id;
+                if(duplicate)duplicates.Add(id);
             }
             if(dest.Stash>=0)dirtyStashes.Add(dest.Stash);
-            Changes.Add("Add "+count+" × "+db.Name(item)+" to "+dest.Name+"   "+Summary(db,item));
+            MarkChanged();
         }
         internal void Edit(Catalog db,ulong id,JObject updated)
         {
@@ -115,17 +124,15 @@ namespace DeathWorkshop
             Rules.Validate(db,copy);
             if(JToken.DeepEquals(copy,original))return;
             var affected=Containers.Where(c=>c.Slots.Any(s=>!Data.Flag(s,"IsEmpty") && Data.Id(s["Id"])==id)).ToList();
-            var locations=affected.Select(c=>c.Name);
-            string totals=EquipmentTotals(db,id,copy,affected);
-            Changes.Add("Edit "+db.Name(copy)+" (#"+id+") in "+string.Join(", ",locations)+"\r\n    Before "+Summary(db,original)+ "\r\n    After   "+Summary(db,copy)+totals);
-            original.Replace(copy);Entries[id]=copy;
+            EquipmentTotals(db,id,copy,affected);
+            original.Replace(copy);Entries[id]=copy;MarkChanged();
         }
         internal void Revert(ulong id)
         {
-            var baseline=new SaveDocument(Original);
+            var baseline=Opening;
             Data.Require(baseline.Entries.TryGetValue(id,out var prior),"This is a newly staged item. Use Delete to remove it.");
             var current=Entries[id];if(JToken.DeepEquals(current,prior))return;
-            var restored=Data.Copy(prior);current.Replace(restored);Entries[id]=restored;Changes.Add("Restore original properties of item #"+id);
+            var restored=Data.Copy(prior);current.Replace(restored);Entries[id]=restored;MarkChanged();
         }
         internal void Delete(Catalog db,Container c,int slotIndex)
         {
@@ -137,7 +144,7 @@ namespace DeathWorkshop
             s["IsEmpty"]=true;s["Id"]["_value"]=0;
             RepoEntries.Single(e=>Data.Id(e["Id"])==id).Remove();Entries.Remove(id);
             if(c.Stash>=0)dirtyStashes.Add(c.Stash);
-            Changes.Add("Delete "+db.Name(item)+" from "+c.Name+" (#"+id+")");
+            duplicates.Remove(id);MarkChanged();
         }
         string EquipmentTotals(Catalog db,ulong id,JObject replacement,List<Container> affected)
         {
@@ -162,14 +169,47 @@ namespace DeathWorkshop
             }
             return lines.Count==0?"":"\r\n    "+string.Join("\r\n    ",lines);
         }
-        static string Summary(Catalog db,JObject item)
+        Dictionary<ulong,List<ItemSlot>> SlotMap()
         {
-            return "Tier "+((int)item["TierIndex"]+1)+" "+Catalog.Rarities[(int)item["Rarity"]]+" • "+
-                string.Join(", ",Data.Array(item,"Affixes").Select(a=>(db.Stats.TryGetValue((string)a["Code"],out var st)?st.Name:(string)a["Code"])+" "+a["Levels"]+((bool)a["Enhanced"]?" (enhanced)":"")));
+            var slots=new Dictionary<ulong,List<ItemSlot>>();
+            for(int c=0;c<Containers.Count;c++){
+                var container=Containers[c];
+                for(int i=0;i<container.Slots.Count;i++){
+                    var slot=container.Slots[i];if(Data.Flag(slot,"IsEmpty"))continue;
+                    ulong id=Data.Id(slot["Id"]);
+                    if(!slots.TryGetValue(id,out var list))slots.Add(id,list=new List<ItemSlot>());
+                    list.Add(new ItemSlot(c,i,container.Name));
+                }
+            }
+            return slots;
+        }
+        IReadOnlyList<ItemChange> CompareStaged()
+        {
+            var old=Opening.SlotMap();var current=SlotMap();
+            var edits=new List<ItemChange>();var additions=new List<ItemChange>();
+            var empty=new List<ItemSlot>();
+            foreach(var id in Opening.Entries.Keys.Concat(Entries.Keys).Distinct()){
+                Opening.Entries.TryGetValue(id,out var before);Entries.TryGetValue(id,out var after);
+                var from=old.TryGetValue(id,out var a)?a:empty;
+                var to=current.TryGetValue(id,out var b)?b:empty;
+                if(JToken.DeepEquals(before,after) && from.SequenceEqual(to))continue;
+                if(before==null){
+                    Data.Require(to.Count==1,"A staged insertion must have one assigned slot.");
+                    var insertion=new ItemChange(duplicates.Contains(id)?ChangeKind.Duplicate:ChangeKind.Insert,id,null,after,from,to);
+                    var group=additions.FirstOrDefault(operation=>operation.SameAddition(insertion));
+                    if(group==null)additions.Add(insertion);else group.AfterSlots.Add(to[0]);
+                }else edits.Add(new ItemChange(after==null?ChangeKind.Remove:ChangeKind.Edit,id,before,after,from,to));
+            }
+            return edits.Concat(additions).ToArray();
+        }
+        internal string LoadoutSummary(Catalog db,ItemChange change)
+        {
+            if(change.Kind!=ChangeKind.Edit)return "";
+            return EquipmentTotals(db,change.Id,change.After,change.AfterSlots.Select(s=>Containers[s.Container]).Distinct().ToList());
         }
         internal void ValidateStaged(Catalog catalog)
         {
-            var before=new SaveDocument(Original);
+            var before=Opening;
             foreach(var entry in Entries){
                 if(!before.Entries.TryGetValue(entry.Key,out var old) || !JToken.DeepEquals(entry.Value,old))
                     Rules.Validate(catalog,entry.Value);
@@ -178,17 +218,20 @@ namespace DeathWorkshop
 
         internal byte[] Encode()
         {
-            if(Changes.Count==0)return (byte[])Original.Clone();
+            if(StagedChanges.Count==0)return (byte[])Original.Clone();
+            var root=Data.Copy(Root);
+            var profile=Data.Copy(Profile);
             foreach(int i in dirtyStashes){
-                var text=Data.Json(stashes[i]);Profile["Stashes"]["StashJsons"][i]=text;
-                if(i==0)Profile["StashJson"]=text; // Profile.SaveState also emits the default chest mirror.
+                if(JToken.DeepEquals(stashes[i],Opening.stashes[i]))continue;
+                var text=Data.Json(stashes[i]);profile["Stashes"]["StashJsons"][i]=text;
+                if(i==0)profile["StashJson"]=text; // Profile.SaveState also emits the default chest mirror.
             }
-            Root["serializedSaveData"]["values"][profileIndex]=Data.Json(Profile);
-            var plain=Data.Utf8.GetBytes((bom?"\uFEFF":"")+Data.Json(Root));
+            root["serializedSaveData"]["values"][profileIndex]=Data.Json(profile);
+            var plain=Data.Utf8.GetBytes((bom?"\uFEFF":"")+Data.Json(root));
             using(var mem=new MemoryStream()){
                 using(var zip=new DeflateStream(mem,CompressionLevel.Optimal,true)) zip.Write(plain,0,plain.Length);
                 var bytes=mem.ToArray(); var verified=new SaveDocument(bytes);
-                Data.Require(JToken.DeepEquals(verified.Root,Root),"Staged save failed readback verification.");
+                Data.Require(JToken.DeepEquals(verified.Root,root),"Staged save failed readback verification.");
                 return bytes;
             }
         }

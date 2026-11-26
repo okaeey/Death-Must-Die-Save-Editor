@@ -15,9 +15,10 @@ namespace DeathWorkshop
         internal string Code,Name,Kind,Group,Ability,Pass,Target,Parameter,Description;
         internal bool Special,Simple,FixedRoll,FixedComponents,ReviewedSpecial;
         internal bool AuthoredOnly=>Special && !FixedComponents && !ReviewedSpecial;
+        internal string SpecialScaleKind;
         internal int[] Cost, MaxValues;
         internal double[] Divisor;
-        internal double Gold,Amount,Step;
+        internal double Gold,Amount,Step,ScaleAmount,ScaleStep;
         internal readonly HashSet<int>[] Authored=Enumerable.Range(0,5).Select(t=>new HashSet<int>()).ToArray();
         internal readonly HashSet<int>[] Observed=Enumerable.Range(0,5).Select(t=>new HashSet<int>()).ToArray();
         internal IEnumerable<int> SupportedExamples(int t)=>Authored[t].Concat(Observed[t]);
@@ -41,8 +42,9 @@ namespace DeathWorkshop
             // The 1.0 Unity fixtures already exercised four times the tier budget for global damage.
             if(Code=="d%")covered=Math.Max(covered,4*Peak(tier));
             double bound=experimental?Policy.Experimental:Policy.Extended;
-            if(bound<=0 || Step==0)return covered;
-            decimal candidate=1+(Convert.ToDecimal(bound)*Convert.ToDecimal(Divisor[tier])-Math.Abs(Convert.ToDecimal(Amount)))/Math.Abs(Convert.ToDecimal(Step));
+            double amt=Step!=0?Amount:ScaleAmount, step=Step!=0?Step:ScaleStep;
+            if(bound<=0 || step==0)return covered;
+            decimal candidate=1+(Convert.ToDecimal(bound)*Convert.ToDecimal(Divisor[tier])-Math.Abs(Convert.ToDecimal(amt)))/Math.Abs(Convert.ToDecimal(step));
             return Math.Max(covered,decimal.ToInt32(Math.Min(int.MaxValue,Math.Max(0,decimal.Floor(candidate)))));
         }
         internal string Limits(int t,int rarity=0)
@@ -75,7 +77,7 @@ namespace DeathWorkshop
     }
     internal sealed class BaseItem
     {
-        internal string OrdinaryBase,ClassLabel,CharacterLabel,PickerLabel;
+        internal string OrdinaryBase,ClassLabel,CharacterLabel,PickerLabel,EquipColumn,EquipSummary;
         internal string Code,Name,Character,Class,Icon="default",Drop="default";
         internal int Type,Rarity,Tier;
         internal bool Unique;
@@ -91,6 +93,8 @@ namespace DeathWorkshop
         static readonly string[] rarityCodes={"brok","comm","rare","epic","myth","immo"};
         internal readonly Dictionary<string,Stat> Stats=new Dictionary<string,Stat>(StringComparer.Ordinal);
         internal readonly Dictionary<string,BaseItem> Bases=new Dictionary<string,BaseItem>(StringComparer.Ordinal);
+        internal readonly Dictionary<string,string[]> ClassCharacters=new Dictionary<string,string[]>(StringComparer.Ordinal);
+        internal readonly Dictionary<string,string> CharacterNames=new Dictionary<string,string>(StringComparer.Ordinal);
         internal readonly Installation Install;
         internal bool AllowExperimental;
         internal Catalog(Installation install)
@@ -100,13 +104,39 @@ namespace DeathWorkshop
             // Per-ability level-growth flags in the fingerprinted TextAsset. Each group uses a five-column parameter tuple.
             int[] growthStarts={132,221,310,363,381,399,415,431};
             int[] growthCounts={14,14,8,1,1,1,1,1};
+            int[] handlerCols={106,200,289,348,366,384,402,418};
             foreach(var r in Rows(b,"Items_AffixesBoons",2))
             {
                 var stat=new Stat {Code=r[1],Name=r[2].Trim('"'),Group=r[3],Kind=r[5],Special=r[6]=="TRUE",Gold=Number(r[8]),FixedRoll=r[24]=="TRUE",
                     Cost=r.Skip(9).Take(5).Select(Int).ToArray(),Divisor=r.Skip(14).Take(5).Select(Number).ToArray(),
                     MaxValues=r.Skip(32).Take(50).Select(Int).ToArray(),Ability=r[106],Pass=r[108],Target=r[110],Parameter=r[130]};
                 Data.Require(stat.Cost.All(x=>x>0)&&stat.Divisor.All(x=>x>0),"Invalid tier table: "+stat.Code);
-                var grows=growthStarts.SelectMany((start,i)=>Enumerable.Range(0,growthCounts[i]).Select(j=>start+5*j)).Where(i=>r[i]=="1" && Number(r[i-1])!=0).ToArray();
+                // Inspect only active ability slots (matching Parser.TryParseAffixAbility / ItemPresentation.Read) so empty-ability no-ops stay FixedComponents.
+                var activeGrows=new List<int>();
+                var growingValues=new List<(string id,double rate)>();
+                for(int a=0;a<growthStarts.Length;a++){
+                    if(string.IsNullOrWhiteSpace(r[handlerCols[a]]))continue;
+                    var slotParams=new List<(string id,double val,double growth,int col)>();
+                    for(int j=0;j<growthCounts[a];j++){
+                        int p=growthStarts[a]+5*j;
+                        if(r[p-3]=="0")break;
+                        if(string.IsNullOrWhiteSpace(r[p-2]))continue;
+                        double val=Number(r[p-1]);
+                        double growth=r[p]=="1"?val:0;
+                        if(r[p]=="1" && val!=0)activeGrows.Add(p);
+                        slotParams.Add((r[p-2],val,growth,p));
+                    }
+                    var powIdx=slotParams.FindIndex(x=>x.id=="pow" && x.growth>0);
+                    if(powIdx>=0){
+                        double powG=slotParams[powIdx].growth;
+                        for(int k=0;k<slotParams.Count;k++)
+                            if(slotParams[k].id=="minpow" || slotParams[k].id=="maxpow")
+                                slotParams[k]=(slotParams[k].id,slotParams[k].val,slotParams[k].val*powG,slotParams[k].col);
+                        slotParams[powIdx]=(slotParams[powIdx].id,slotParams[powIdx].val,0,slotParams[powIdx].col);
+                    }
+                    foreach(var sp in slotParams)if(sp.growth!=0)growingValues.Add((sp.id,sp.growth));
+                }
+                var grows=activeGrows.ToArray();
                 stat.FixedComponents=grows.Length==0;
                 stat.Simple=r[106]=="sc" && r[107]=="pass" && (r[108]=="base"||r[108]=="mult") && (r[130]=="val"||r[130]=="per") && r[135]=="" && r[200]=="";
                 if(!stat.Special && r[200]=="" && r[131]!="" && (r[132]=="0" || r[132]=="1")){
@@ -119,7 +149,7 @@ namespace DeathWorkshop
                         stat.Simple=true;
                 }
                 if(stat.Simple){ stat.Amount=Number(r[131]); stat.Step=stat.Amount*Number(r[132]); }
-                // Only expand a named effect when its sole growing parameter belongs to a reviewed handler.
+                // Only expand a named effect when its growing parameter(s) belong to a reviewed handler.
                 if(stat.Special && grows.Length==1 && grows[0]<=197 && Number(r[grows[0]-1])>0){
                     int i=grows[0];string param=r[i-2];
                     bool statusChance=stat.Ability=="apply_status" && param=="cha";
@@ -133,6 +163,9 @@ namespace DeathWorkshop
                     }
                 }
                 stat.Display.Read(r,growthStarts,growthCounts);
+                if(!stat.Simple && growingValues.Count>=2){
+                    ConfigureAuditedMultiParam(stat,growingValues);
+                }
                 stat.Policy=RangePolicy.For(stat);
                 if(string.IsNullOrWhiteSpace(stat.Name))stat.Name=Words(stat.Code);
                 Stats.Add(stat.Code,stat);
@@ -161,13 +194,19 @@ namespace DeathWorkshop
             var descriptions=local.Table("Loc_ItemAffixes");
             var specials=local.Table("Loc_ItemSpecialAffixNames");var prefixes=local.Table("Loc_ItemPrefixes");var suffixes=local.Table("Loc_ItemSuffixes");var labels=local.Table("Loc_Stats");
             var classes=local.Table("Loc_ItemClasses");var characters=local.Table("Loc_CharacterNames");
+            foreach(var pair in characters)CharacterNames[pair.Key]=ItemPresentation.Plain(pair.Value);
+            LoadCharacterClasses(b,characters);
             foreach(var item in Bases.Values){
                 if(classes.TryGetValue(item.Class,out var cls))item.ClassLabel=ItemPresentation.Plain(cls);
                 if(characters.TryGetValue(item.Character,out var hero))item.CharacterLabel=ItemPresentation.Plain(hero);
+                DescribeEquip(item);
             }
             foreach(var stat in Stats.Values){stat.Display.Describe(stat,descriptions,specials,prefixes,suffixes,labels);stat.Description=stat.Display.Text;}
             foreach(var group in Stats.Values.GroupBy(x=>x.Name,StringComparer.OrdinalIgnoreCase).Where(g=>g.Count()>1).ToArray()){
-                foreach(var st in group)st.Name+=" · "+(st.Special?"special effect":st.IsRarityRoll?"offer bonus":st.Percent?"percentage":st.Weight?"weight":"flat");
+                foreach(var st in group){
+                    bool isPct=st.Percent || st.Display.Parts.Any(p=>p.Id=="per");
+                    st.Name+=" · "+(st.Special?"special effect":st.IsRarityRoll?"offer bonus":isPct?"percentage":st.Weight?"weight":"flat");
+                }
             }
             foreach(var group in Stats.Values.GroupBy(x=>x.Name,StringComparer.OrdinalIgnoreCase).Where(g=>g.Count()>1).ToArray()){
                 int sequence=0;foreach(var st in group.OrderBy(x=>x.Code,StringComparer.Ordinal))st.Name+=" · "+(++sequence);
@@ -179,6 +218,75 @@ namespace DeathWorkshop
             }
             foreach(var group in Bases.Values.GroupBy(x=>x.PickerLabel).Where(g=>g.Count()>1).ToArray()){
                 int sequence=0;foreach(var bitem in group.OrderBy(x=>x.Code,StringComparer.Ordinal))bitem.PickerLabel+=" · Variant "+(++sequence);
+            }
+        }
+        static void ConfigureAuditedMultiParam(Stat stat,List<(string id,double rate)> growing)
+        {
+            bool pureDamage=stat.Special && growing.All(g=>(g.id=="minpow" || g.id=="maxpow") && g.rate>0);
+            if(pureDamage){
+                double maxRate=growing.Max(g=>g.rate);
+                stat.ReviewedSpecial=true;
+                stat.SpecialScaleKind="pure_damage";
+                stat.ScaleAmount=stat.ScaleStep=maxRate;
+                return;
+            }
+            switch(stat.Code){
+                case "TerracottaAmulet":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="summon_pool";
+                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                case "CrystalBall":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="world_weight";
+                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                case "DiabolicII":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="burn_damage";
+                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                case "FallOfTheKing":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="damage_mult";
+                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                case "Madness":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="madness_speed";
+                    stat.ScaleAmount=stat.ScaleStep=growing[1].rate;return;
+                case "MermaidTear":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="dash_distance_special";
+                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[0].rate);return;
+                case "SnowswatchSnowGlobe":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="snowglobe_speed";
+                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                case "Iceblock":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="damage_reduction_cliff";
+                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[0].rate);return;
+                case "TheCaterpillar":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="caterpillar_armor";
+                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[0].rate);return;
+                case "TheDeathAdder":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="death_adder_kill";
+                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                case "TheNecromancersAmulet":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="summon_cap";
+                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing.First(g=>g.id=="mcnt").rate);return;
+                case "FlyingCarpet":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="flying_carpet";
+                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing.First(g=>g.id=="per").rate);return;
+                case "Shepherd":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="shepherd";
+                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing.First(g=>g.id=="per").rate);return;
+                case "soh6":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="fire_trails";
+                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing.First(g=>g.id=="cha").rate);return;
+                case "JadeRabbit":
+                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="boon_slot_special";
+                    stat.ScaleAmount=stat.ScaleStep=1;return;
+                case "drng%":
+                case "drng%-":
+                    stat.SpecialScaleKind="dash_distance_dual";
+                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[0].rate);return;
+                case "s%":
+                    stat.SpecialScaleKind="dual_speed";
+                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                case "v%":
+                case "v%-":
+                    stat.SpecialScaleKind="velocity_interval";
+                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[1].rate);return;
             }
         }
         static BaseItem Make(string[] r,bool unique) => new BaseItem {Code=r[1],Name=Words(r[1]),Class=r[3],Character=r[4],Type=Index(typeCodes,r[2]),Unique=unique};
@@ -194,6 +302,12 @@ namespace DeathWorkshop
         }
         static IEnumerable<string[]> Rows(byte[] b,string name,int skip)
         {
+            var lines=AssetLines(b,name);
+            Data.Require(lines[skip-1].StartsWith("n/a;code;"),"Unexpected game table header: "+name);
+            return lines.Skip(skip).Select(row=>row.Split(';')).Where(r=>r[0]=="" && r.Length>2 && r[1]!="").ToArray();
+        }
+        static string[] AssetLines(byte[] b,string name)
+        {
             byte[] n=Encoding.ASCII.GetBytes(name);
             for(int p=0;p<b.Length-n.Length-8;p+=4)
             {
@@ -201,12 +315,71 @@ namespace DeathWorkshop
                 if(!n.SequenceEqual(b.Skip(p+4).Take(n.Length))) continue;
                 int j=(p+4+n.Length+3)&~3, length=BitConverter.ToInt32(b,j);
                 Data.Require(length>0 && length<=b.Length-j-4,"Invalid asset size.");
-                var lines=Data.Utf8.GetString(b,j+4,length).Split(new[]{"\r\n","\n"},StringSplitOptions.RemoveEmptyEntries);
-                Data.Require(lines[skip-1].StartsWith("n/a;code;"),"Unexpected game table header: "+name);
-                return lines.Skip(skip).Select(row=>row.Split(';')).Where(r=>r[0]=="" && r.Length>2 && r[1]!="").ToArray();
+                return Data.Utf8.GetString(b,j+4,length).Split(new[]{"\r\n","\n"},StringSplitOptions.RemoveEmptyEntries);
             }
             throw new InvalidDataException("Game table missing: "+name);
         }
+        // Matches Death.Data.Parsing.Parser.ParseCharacter / ParseAllItemClassesAndOffset on sharedassets0.assets.
+        void LoadCharacterClasses(byte[] b,Dictionary<string,string> characters)
+        {
+            var lines=AssetLines(b,"Characters");
+            Data.Require(lines.Length>1 && lines[0].StartsWith("n/a;code;"),"Unexpected game table header: Characters");
+            var header=lines[0].Split(';');
+            int start=Array.IndexOf(header,"Weapon");
+            int end=start>=0?Array.IndexOf(header,"eol",start):-1;
+            Data.Require(start>=0 && end>start,"Unexpected Characters class columns.");
+            var map=new Dictionary<string,List<string>>(StringComparer.Ordinal);
+            foreach(var row in lines.Skip(1).Select(x=>x.Split(';')).Where(r=>r[0]=="" && r.Length>end && r[1]!="")){
+                string hero=characters.TryGetValue(row[1],out var loc)?ItemPresentation.Plain(loc):row[1];
+                for(int i=start;i<end;i++){
+                    if(header[i].StartsWith("#",StringComparison.Ordinal))continue;
+                    string cls=row[i];
+                    if(string.IsNullOrEmpty(cls) || cls=="none")continue;
+                    if(!map.TryGetValue(cls,out var list))map[cls]=list=new List<string>();
+                    if(!list.Contains(hero))list.Add(hero);
+                }
+            }
+            foreach(var pair in map)ClassCharacters[pair.Key]=pair.Value.ToArray();
+        }
+        void DescribeEquip(BaseItem item)
+        {
+            bool hasClass=!string.IsNullOrEmpty(item.Class) && item.Class!="none";
+            bool hasChar=!string.IsNullOrEmpty(item.Character) && item.Character!="none";
+            if(item.Type==10){item.EquipColumn="None";item.EquipSummary="Not equippable (Lore)";return;}
+            if(hasChar){
+                string hero=item.CharacterLabel??item.Character;
+                item.EquipColumn=hero;
+                item.EquipSummary=hasClass?(item.ClassLabel??item.Class)+" · "+hero+" only":hero+" only";
+                return;
+            }
+            if(hasClass){
+                string cls=item.ClassLabel??item.Class;
+                item.EquipColumn=cls;
+                item.EquipSummary=ClassCharacters.TryGetValue(item.Class,out var heroes) && heroes.Length>0
+                    ? cls+" ("+string.Join(", ",heroes)+")" : cls;
+                return;
+            }
+            item.EquipColumn="All";item.EquipSummary="All characters";
+        }
+        internal string CharacterHeading(string code)
+        {
+            if(string.IsNullOrEmpty(code))return "";
+            if(CharacterNames.TryGetValue(code,out var hero) && !string.IsNullOrWhiteSpace(hero) && !hero.Equals(code,StringComparison.OrdinalIgnoreCase))
+                return code+" ("+hero+")";
+            return code;
+        }
+        internal void LocalizeContainers(SaveDocument doc)
+        {
+            if(doc==null)return;
+            foreach(var c in doc.Containers){
+                if(string.IsNullOrEmpty(c.CharacterCode))continue;
+                string prefix=c.CharacterCode+" · ";
+                string heading=CharacterHeading(c.CharacterCode);
+                c.DisplayName=c.Name.StartsWith(prefix,StringComparison.Ordinal)?heading+c.Name.Substring(c.CharacterCode.Length):c.Name;
+            }
+        }
+        internal string EquipColumn(JObject item)=>Bases.TryGetValue((string)item["SubtypeCode"]??"",out var b)?b.EquipColumn:((int?)item["Type"]==10?"None":"All");
+        internal string EquipSummary(JObject item)=>Bases.TryGetValue((string)item["SubtypeCode"]??"",out var b)?b.EquipSummary:((int?)item["Type"]==10?"Not equippable (Lore)":"All characters");
         internal static JObject Affix(string code,int levels,bool enhanced=false)=>new JObject {["Code"]=code,["Levels"]=levels,["Enhanced"]=enhanced};
         internal JObject Create(BaseItem b)
         {
