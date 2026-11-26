@@ -1,0 +1,11 @@
+/out/
+/bin/
+/obj/
+*.user
+*.suo
+*.sav
+*.dmditem
+*.pdb
+*.log
+.env
+.vs/

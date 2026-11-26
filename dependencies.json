@@ -1,0 +1,14 @@
+{
+  "runtime": ".NET Framework 4.8",
+  "platform": "Windows x64",
+  "compilerSdk": "8.0.425",
+  "libraries": [
+    {
+      "name": "Newtonsoft.Json",
+      "version": "13.0.3",
+      "license": "MIT",
+      "sha256": "40ec63770a5f6279ff76e53490809937d7a61f201cd730c457a121119343658a",
+      "notice": "THIRD-PARTY-NOTICES.txt"
+    }
+  ]
+}
