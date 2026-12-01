@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
 using Newtonsoft.Json.Linq;
@@ -12,12 +13,12 @@ namespace DeathWorkshop
         readonly List<ReviewSection> operations=new List<ReviewSection>();
         internal ReviewDialog(Catalog catalog,ReviewedWrite review)
         {
-            UI.Style(this,"Review inventory changes",790,560);
+            UI.Style(this,"Review staged changes",790,640);
             MinimumSize=new Size(570,380);
             var layout=UI.Stack();layout.AutoScroll=false;Controls.Add(layout);
             var title=UI.Label("Review changes");title.Font=UI.Title;layout.Row(title);
-            layout.Row(UI.Label(review.Profile+" · "+review.Operations.Length+" staged operations"));
-            if(review.Operations.Length>1){
+            layout.Row(UI.Label(review.Profile+" · "+review.TotalOperations+(review.TotalOperations==1?" staged operation":" staged operations")));
+            if(review.TotalOperations>1){
                 var options=UI.Bar();
                 options.Controls.Add(UI.Button("Expand all",()=>SetAll(true)));
                 options.Controls.Add(UI.Button("Collapse all",()=>SetAll(false)));
@@ -26,6 +27,28 @@ namespace DeathWorkshop
             var scroll=new Panel{AutoScroll=true,Dock=DockStyle.Fill,AccessibleName="Staged operations",TabStop=true,BackColor=WorkshopTheme.Surface};
             var list=new TableLayoutPanel{ColumnCount=1,AutoSize=true,Dock=DockStyle.Top,Padding=new Padding(6),BackColor=WorkshopTheme.Surface};
             scroll.Controls.Add(list);layout.Row(scroll,true);
+            if(review.Gold!=null){
+                var g=review.Gold;
+                string heading="Gold · "+g.Before.ToString("N0",CultureInfo.InvariantCulture)+" → "+g.After.ToString("N0",CultureInfo.InvariantCulture);
+                string delta=(g.Delta>=0?"+":"")+g.Delta.ToString("N0",CultureInfo.InvariantCulture)+" gold";
+                bool exp=g.After>SaveDocument.GoldDefaultMax;
+                string summary=delta+(exp?" · Experimental gold cap":"");
+                var section=new ReviewSection(heading,summary,()=>GoldDetails(g));
+                operations.Add(section);list.Row(section);
+            }
+            if(review.Achievements.Length>0){
+                var achs=review.Achievements;
+                int unlocked=achs.Count(a=>a.AfterUnlocked);
+                int locked=achs.Length-unlocked;
+                var headParts=new List<string>{"Achievements"};
+                if(unlocked>0)headParts.Add(unlocked+" unlocked");
+                if(locked>0)headParts.Add(locked+" locked");
+                int removedTrophies=achs.Count(a=>a.RemovesTrophy);
+                string summary=achs.Length+(achs.Length==1?" achievement changed":" achievements changed")+
+                    (removedTrophies>0?" · removes "+removedTrophies+(removedTrophies==1?" linked Lobby trophy":" linked Lobby trophies"):"");
+                var section=new ReviewSection(string.Join(" · ",headParts),summary,()=>AchievementDetails(achs));
+                operations.Add(section);list.Row(section);
+            }
             foreach(var change in review.Operations){
                 var op=change;
                 var item=op.After??op.Before;
@@ -38,13 +61,68 @@ namespace DeathWorkshop
                 var section=new ReviewSection(heading,summary,()=>Details(catalog,op,diff,review.Document));
                 operations.Add(section);list.Row(section);
             }
-            var warning=UI.Label("Close the game and wait for Steam to finish syncing. A verified backup is created before writing "+review.Profile+". New items go into free slots.");
+            Label steamNotice=null;
+            if(review.Achievements.Length>0){
+                int unlocked=review.Achievements.Count(a=>a.AfterUnlocked);
+                int locked=review.Achievements.Length-unlocked;
+                string steamText=unlocked>0 && locked>0
+                    ?"Steam sync notice: Unlocked achievements will automatically sync and unlock on Steam the next time you load this save while connected to Steam. Locked achievements only update this local save and will not remove achievements already unlocked on Steam."
+                    :unlocked>0
+                        ?"Steam sync notice: Unlocked achievements will automatically sync and unlock on Steam the next time you load this save while connected to Steam."
+                        :"Steam sync notice: Locking achievements only updates this local save (resetting score progress to 0 and removing linked Lobby trophies). It will not remove achievements already unlocked on Steam.";
+                steamNotice=UI.Label(steamText);
+                steamNotice.ForeColor=WorkshopTheme.Error;
+                steamNotice.Margin=new Padding(5,6,7,2);
+                steamNotice.MaximumSize=new Size(Math.Max(300,ClientSize.Width-43),0);
+                layout.Row(steamNotice);
+            }
+            var warning=UI.Label("Close the game and wait for Steam to finish syncing. A verified backup is created before writing "+review.Profile+".");
             warning.ForeColor=UI.Pine;
-            layout.SizeChanged+=(s,e)=>warning.MaximumSize=new Size(Math.Max(300,layout.ClientSize.Width-43),0);
+            layout.SizeChanged+=(s,e)=>{
+                int maxW=Math.Max(300,layout.ClientSize.Width-43);
+                warning.MaximumSize=new Size(maxW,0);
+                if(steamNotice!=null)steamNotice.MaximumSize=new Size(maxW,0);
+            };
             warning.MaximumSize=new Size(Math.Max(300,ClientSize.Width-43),0);layout.Row(warning);
-            var actions=UI.Bar();var keep=UI.Button("Keep editing",()=>DialogResult=DialogResult.Cancel);
-            actions.Controls.Add(keep);actions.Controls.Add(UI.Button("Back up & apply",()=>DialogResult=DialogResult.OK,true));
+            var actions=UI.Bar();
+            var apply=UI.Button("Back up & save",()=>DialogResult=DialogResult.OK,true);
+            var keep=UI.Button("Keep editing",()=>DialogResult=DialogResult.Cancel);
+            actions.Controls.Add(apply);actions.Controls.Add(keep);
             CancelButton=keep;layout.Row(actions);
+        }
+        static ItemView GoldDetails(GoldChange gold)
+        {
+            var view=new ItemView("Gold change details");FitText(view);
+            var lines=new List<(string,Color,bool)>{
+                ("Saved gold: "+gold.Before.ToString("N0",CultureInfo.InvariantCulture),WorkshopTheme.Secondary,false),
+                ("New gold: "+gold.After.ToString("N0",CultureInfo.InvariantCulture),UI.Ink,true),
+                ("Delta: "+(gold.Delta>=0?"+":"")+gold.Delta.ToString("N0",CultureInfo.InvariantCulture)+" gold",gold.Delta>=0?WorkshopTheme.Success:WorkshopTheme.Error,false)
+            };
+            if(gold.After>SaveDocument.GoldDefaultMax)
+                lines.Add(("Uses experimental gold limit (standard cap: "+SaveDocument.GoldDefaultMax.ToString("N0",CultureInfo.InvariantCulture)+"; experimental cap: "+SaveDocument.GoldExperimentalMax.ToString("N0",CultureInfo.InvariantCulture)+").",UI.Pine,false));
+            view.ShowLines(lines);
+            return view;
+        }
+        static ItemView AchievementDetails(AchievementChange[] changes)
+        {
+            var view=new ItemView("Achievement change details");FitText(view);
+            var lines=new List<(string,Color,bool)>();
+            foreach(var change in changes){
+                var def=change.Achievement;
+                lines.Add((def.Name+"  ·  "+def.CategoryLabel,change.AfterUnlocked?WorkshopTheme.Success:WorkshopTheme.Error,true));
+                string transition=(change.BeforeUnlocked?"Unlocked":"Locked")+" → "+(change.AfterUnlocked?"Unlocked":"Locked");
+                if(def.IsScoreBased){
+                    transition+="  (progress "+change.BeforeScore.ToString("N0",CultureInfo.InvariantCulture)+" → "+
+                        change.AfterScore.ToString("N0",CultureInfo.InvariantCulture)+" / "+def.ScoreMaxValue.ToString("N0",CultureInfo.InvariantCulture)+")";
+                }
+                lines.Add((transition,UI.Ink,false));
+                if(change.RemovesTrophy)
+                    lines.Add(("Companion cleanup: removes linked Lobby trophy ("+def.TrophyName+") from local unlocks and progression.",UI.Pine,false));
+                else if(change.AfterUnlocked && def.HasTrophy)
+                    lines.Add(("Linked Lobby trophy ("+def.TrophyName+") unlocks automatically when the game loads this save.",WorkshopTheme.Secondary,false));
+            }
+            view.ShowLines(lines);
+            return view;
         }
         void SetAll(bool expanded)
         {
@@ -78,20 +156,26 @@ namespace DeathWorkshop
 
         internal static IEnumerable<(string,Color,bool)> ComparisonLines(Catalog db,JObject before,JObject after,ItemComparison diff)
         {
-            foreach(string line in diff.Properties)yield return (line,UI.Pine,false);
-            foreach(string kind in new[]{"Added","Removed","Updated"}){
+            foreach(string line in diff.Properties)yield return ("~ "+line,UI.Pine,false);
+            foreach(string kind in new[]{"Added","Updated","Removed"}){
                 var entries=diff.Modifiers.Where(change=>kind==(change.Before==null?"Added":change.After==null?"Removed":"Updated")).ToArray();
                 if(entries.Length==0)continue;
-                yield return (kind+" · "+entries.Length,kind=="Removed"?WorkshopTheme.Error:UI.Pine,true);
+                Color sectionColor=kind=="Added"?WorkshopTheme.Success:kind=="Removed"?WorkshopTheme.Error:UI.Pine;
+                string prefix=kind=="Added"?"+ ":kind=="Removed"?"- ":"~ ";
+                yield return (kind+" · "+entries.Length,sectionColor,true);
                 foreach(var entry in entries){
                     var left=entry.Before==null?null:PlayerText.Modifier(db,entry.Before,(int)before["TierIndex"]);
                     var right=entry.After==null?null:PlayerText.Modifier(db,entry.After,(int)after["TierIndex"]);
                     if(left==null || right==null){
                         var part=left??right;
-                        if(part.Special)yield return (part.Name+"  ·  "+part.Classification,UI.Pine,true);
-                        foreach(var line in part.Lines)yield return (line,UI.Ink,false);
+                        if(part.Special){
+                            yield return (prefix+part.Name+"  ·  "+part.Classification,sectionColor,true);
+                            foreach(var line in part.Lines)yield return ("  "+line,sectionColor,false);
+                        }else{
+                            foreach(var line in part.Lines)yield return (prefix+line,sectionColor,false);
+                        }
                     }else{
-                        yield return (right.Name,UI.Ink,true);
+                        yield return ("~ "+right.Name,UI.Pine,true);
                         bool visiblyDifferent=false;
                         int length=Math.Max(left.Lines.Length,right.Lines.Length);
                         for(int i=0;i<length;i++){
@@ -100,14 +184,14 @@ namespace DeathWorkshop
                             if(from==to)continue;
                             var split=from.IndexOf(": ",StringComparison.Ordinal);
                             if(split>=0 && to.StartsWith(from.Substring(0,split+2),StringComparison.Ordinal))to=to.Substring(split+2);
-                            yield return (from+" → "+to,UI.Ink,false);visiblyDifferent=true;
+                            yield return ("~ "+from+" → "+to,UI.Pine,false);visiblyDifferent=true;
                         }
                         if((bool?)entry.Before["Enhanced"]!=(bool?)entry.After["Enhanced"])
-                            yield return ("Enhanced: "+((bool?)entry.Before["Enhanced"]==true?"On":"Off")+" → "+((bool?)entry.After["Enhanced"]==true?"On":"Off"),UI.Ink,false);
+                            yield return ("~ Enhanced: "+((bool?)entry.Before["Enhanced"]==true?"On":"Off")+" → "+((bool?)entry.After["Enhanced"]==true?"On":"Off"),UI.Pine,false);
                         if(!visiblyDifferent && (int?)entry.Before["Levels"]!=(int?)entry.After["Levels"])
-                            yield return ("Stored level: "+entry.Before["Levels"]+" → "+entry.After["Levels"],WorkshopTheme.Secondary,false);
+                            yield return ("~ Stored level: "+entry.Before["Levels"]+" → "+entry.After["Levels"],UI.Pine,false);
                         if(!JToken.DeepEquals(Extra(entry.Before),Extra(entry.After)))
-                            yield return ("Other stored modifier details changed.",WorkshopTheme.Secondary,false);
+                            yield return ("~ Other stored modifier details changed.",WorkshopTheme.Secondary,false);
                     }
                 }
             }
@@ -127,8 +211,28 @@ namespace DeathWorkshop
         }
         static void FitText(ItemView view)
         {
-            view.Dock=DockStyle.Top;view.ScrollBars=RichTextBoxScrollBars.None;view.Height=90;
-            view.ContentsResized+=(s,e)=>view.Height=Math.Max(25,e.NewRectangle.Height+8);
+            view.Dock=DockStyle.Top;view.ScrollBars=RichTextBoxScrollBars.None;view.Font=UI.Body;view.Height=40;
+            int requested=0, lastWidth=-1;
+            void SyncHeight(){
+                int border=view.IsHandleCreated?Math.Max(2,view.Height-view.ClientSize.Height):2;
+                int byPos=0;
+                if(view.IsHandleCreated && view.TextLength>0){
+                    string trimmed=view.Text.TrimEnd('\r','\n');
+                    int idx=Math.Max(0,trimmed.Length-1);
+                    Point pt=view.GetPositionFromCharIndex(idx);
+                    byPos=pt.Y+view.Font.Height+border+14;
+                }
+                int byReq=requested>0?requested+border+14:0;
+                int target=Math.Max(28,Math.Max(byReq,byPos));
+                if(view.Height!=target)view.Height=target;
+            }
+            view.ContentsResized+=(s,e)=>{requested=e.NewRectangle.Height;SyncHeight();};
+            view.HandleCreated+=(s,e)=>SyncHeight();
+            view.SizeChanged+=(s,e)=>{
+                if(view.Width==lastWidth)return;
+                lastWidth=view.Width;
+                SyncHeight();
+            };
         }
     }
 

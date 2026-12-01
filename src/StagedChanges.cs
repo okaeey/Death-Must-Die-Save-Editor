@@ -38,16 +38,41 @@ namespace DeathWorkshop
         }
     }
 
+    internal sealed class GoldChange
+    {
+        internal readonly int Before, After;
+        internal long Delta=>(long)After-Before;
+        internal GoldChange(int before,int after){Before=before;After=after;}
+    }
+
+    internal sealed class AchievementChange
+    {
+        internal readonly AchievementDef Achievement;
+        internal readonly bool BeforeUnlocked, AfterUnlocked, RemovesTrophy;
+        internal readonly int BeforeScore, AfterScore;
+        internal AchievementChange(AchievementDef achievement,bool beforeUnlocked,bool afterUnlocked,int beforeScore,int afterScore,bool removesTrophy)
+        {
+            Achievement=achievement;BeforeUnlocked=beforeUnlocked;AfterUnlocked=afterUnlocked;
+            BeforeScore=beforeScore;AfterScore=afterScore;RemovesTrophy=removesTrophy;
+        }
+    }
+
     internal sealed class ReviewedWrite
     {
         internal readonly SaveDocument Document;
         internal readonly string Profile;
         internal readonly byte[] Bytes;
         internal readonly ItemChange[] Operations;
+        internal readonly GoldChange Gold;
+        internal readonly AchievementChange[] Achievements;
+        internal int TotalOperations=>Operations.Length+(Gold!=null?1:0)+(Achievements.Length>0?1:0);
         internal ReviewedWrite(SaveDocument document,string profile)
         {
-            Document=document;Profile=profile;Operations=document.StagedChanges.ToArray();
-            Data.Require(Operations.Length>0,"There are no staged changes.");
+            Document=document;Profile=profile;
+            Operations=document.StagedChanges.ToArray();
+            Gold=document.StagedGold;
+            Achievements=document.StagedAchievements.ToArray();
+            Data.Require(TotalOperations>0,"There are no staged changes.");
             Bytes=document.Encode();
         }
         internal void Verify(SaveDocument document,string profile)

@@ -30,6 +30,7 @@ namespace DeathWorkshop
 
         internal static void Apply(Control control)
         {
+            if(control is ItemView)return;
             if(control is TextBoxBase || control is ComboBox || control is ListBox || control is ListView || control is UpDownBase){
                 control.BackColor=Surface;
                 control.ForeColor=UI.Ink;

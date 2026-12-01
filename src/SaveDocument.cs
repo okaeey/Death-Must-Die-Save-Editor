@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using Newtonsoft.Json.Linq;
@@ -21,18 +22,38 @@ namespace DeathWorkshop
     internal sealed class SaveDocument
     {
         internal const int MaxFile=32*1024*1024;
+        internal const int GoldMin=0, GoldDefaultMax=9999999, GoldExperimentalMax=999999999;
+        internal static int GoldMax(Catalog db)=>db!=null && db.AllowExperimental?GoldExperimentalMax:GoldDefaultMax;
         internal readonly byte[] Original;
         internal readonly JObject Root,Profile;
         readonly int profileIndex;
         readonly bool bom;
         internal readonly Dictionary<ulong,JObject> Entries=new Dictionary<ulong,JObject>();
         internal readonly List<Container> Containers=new List<Container>();
+        readonly HashSet<string> baseCompletedAchievements=new HashSet<string>(StringComparer.Ordinal);
+        readonly Dictionary<string,int> baseAchievementScores=new Dictionary<string,int>(StringComparer.Ordinal);
+        readonly Dictionary<string,(AchievementDef Def,bool Unlock)> stagedAchievements=new Dictionary<string,(AchievementDef,bool)>(StringComparer.Ordinal);
         SaveDocument opening;
         readonly HashSet<ulong> duplicates=new HashSet<ulong>();
         IReadOnlyList<ItemChange> staged;
         bool changed;
         SaveDocument Opening=>opening??(opening=new SaveDocument(Original));
         internal IReadOnlyList<ItemChange> StagedChanges=>!changed?Array.Empty<ItemChange>():staged??(staged=CompareStaged());
+        internal int Gold=>Profile["Gold"]!=null?Data.Integer(Profile,"Gold"):0;
+        internal int OpeningGold=>Opening.Gold;
+        internal bool GoldChanged=>!JToken.DeepEquals(Profile["Gold"],Opening.Profile["Gold"]);
+        internal GoldChange StagedGold=>GoldChanged?new GoldChange(OpeningGold,Gold):null;
+        internal int StagedAchievementCount=>stagedAchievements.Count;
+        internal IReadOnlyList<AchievementChange> StagedAchievements=>stagedAchievements.Count==0
+            ?Array.Empty<AchievementChange>()
+            :stagedAchievements.Values
+                .OrderBy(x=>x.Def.Category=="General"?0:1)
+                .ThenBy(x=>x.Def.CategoryLabel,StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x=>x.Def.Name,StringComparer.OrdinalIgnoreCase)
+                .Select(x=>new AchievementChange(x.Def,OpeningAchievementUnlocked(x.Def),x.Unlock,OpeningAchievementScore(x.Def),GetAchievementScore(x.Def),!x.Unlock && x.Def.HasTrophy))
+                .ToArray();
+        internal int TotalStagedOperations=>StagedChanges.Count+(GoldChanged?1:0)+(stagedAchievements.Count>0?1:0);
+        internal bool HasStagedChanges=>TotalStagedOperations>0;
         void MarkChanged(){changed=true;staged=null;}
         readonly List<JObject> stashes=new List<JObject>();
         readonly HashSet<int> dirtyStashes=new HashSet<int>();
@@ -79,6 +100,81 @@ namespace DeathWorkshop
                     Add(charCode+" · Loadout "+(i+1),states[i],false,-1,true,charCode);
                 Add(charCode+" · Legacy equipment",charData["EquipmentState"],false,-1,true,charCode);
             }
+            LoadBaseAchievements();
+        }
+        void LoadBaseAchievements()
+        {
+            var raw=Profile["AchievementsJson"];
+            if(raw==null || raw.Type==JTokenType.Null)return;
+            Data.Require(raw.Type==JTokenType.String,"Unsupported AchievementsJson format.");
+            string text=(string)raw;
+            if(string.IsNullOrWhiteSpace(text))return;
+            var obj=Data.Object(text);
+            if(obj["CompletedAchievements"] is JArray completed){
+                foreach(var entry in completed)if(entry.Type==JTokenType.String)baseCompletedAchievements.Add((string)entry);
+            }
+            if(obj["Scores"] is JArray scores){
+                foreach(var entry in scores){
+                    if(!(entry is JObject pair) || pair["Value1"]?.Type!=JTokenType.String)continue;
+                    baseAchievementScores[(string)pair["Value1"]]=Data.Integer(pair,"Value2");
+                }
+            }
+        }
+        static void ValidateGoldValue(Catalog db,int value)
+        {
+            Data.Require(value>=GoldMin,"Gold cannot be negative.");
+            int max=GoldMax(db);
+            Data.Require(value<=max,"Gold exceeds the "+(db!=null && db.AllowExperimental?"experimental":"standard")+" limit of "+
+                max.ToString("N0",CultureInfo.InvariantCulture)+"."+
+                (db!=null && !db.AllowExperimental && value<=GoldExperimentalMax
+                    ?" Enable Allow experimental values to raise the limit to "+GoldExperimentalMax.ToString("N0",CultureInfo.InvariantCulture)+"."
+                    :""));
+        }
+        internal void SetGold(Catalog db,int value)
+        {
+            if(value==OpeningGold){RevertGold();return;}
+            ValidateGoldValue(db,value);
+            Profile["Gold"]=value;
+            MarkChanged();
+        }
+        internal void RevertGold()
+        {
+            if(Opening.Profile["Gold"]!=null)Profile["Gold"]=Opening.Profile["Gold"].DeepClone();
+            else Profile.Remove("Gold");
+            MarkChanged();
+        }
+        internal int OpeningAchievementScore(AchievementDef def)=>def!=null && def.IsScoreBased && baseAchievementScores.TryGetValue(def.ScoreId,out int v)?v:0;
+        internal bool OpeningAchievementUnlocked(AchievementDef def)
+        {
+            if(def==null)return false;
+            return def.IsScoreBased?OpeningAchievementScore(def)>=def.ScoreMaxValue:baseCompletedAchievements.Contains(def.Id);
+        }
+        internal bool IsAchievementUnlocked(AchievementDef def)
+        {
+            if(def==null)return false;
+            return stagedAchievements.TryGetValue(def.Id,out var staged)?staged.Unlock:OpeningAchievementUnlocked(def);
+        }
+        internal int GetAchievementScore(AchievementDef def)
+        {
+            if(def==null || !def.IsScoreBased)return 0;
+            int openingScore=OpeningAchievementScore(def);
+            if(!stagedAchievements.TryGetValue(def.Id,out var staged))return openingScore;
+            return staged.Unlock?Math.Max(openingScore,def.ScoreMaxValue):0;
+        }
+        internal bool IsAchievementChanged(AchievementDef def)=>def!=null && stagedAchievements.ContainsKey(def.Id);
+        internal int UnlockedAchievementCount(Catalog db)=>db==null?0:db.Achievements.Count(IsAchievementUnlocked);
+        internal void SetAchievement(AchievementDef def,bool unlock)
+        {
+            Data.Require(def!=null,"Achievement definition is missing.");
+            if(unlock==OpeningAchievementUnlocked(def))stagedAchievements.Remove(def.Id);
+            else stagedAchievements[def.Id]=(def,unlock);
+            MarkChanged();
+        }
+        internal void RevertAchievements()
+        {
+            if(stagedAchievements.Count==0)return;
+            stagedAchievements.Clear();
+            MarkChanged();
         }
         void Grid(string name,JToken grid,bool writable,int stash=-1)
         {
@@ -214,11 +310,82 @@ namespace DeathWorkshop
                 if(!before.Entries.TryGetValue(entry.Key,out var old) || !JToken.DeepEquals(entry.Value,old))
                     Rules.Validate(catalog,entry.Value);
             }
+            if(GoldChanged)ValidateGoldValue(catalog,Gold);
+            foreach(var id in stagedAchievements.Keys)
+                Data.Require(catalog.AchievementsById.ContainsKey(id),"Unknown achievement: "+id);
+        }
+        static void RemoveStringSetValues(JObject progression,string field,HashSet<string> remove)
+        {
+            if(!(progression[field] is JObject set) || !(set["_values"] is JArray values))return;
+            for(int i=values.Count-1;i>=0;i--)
+                if(values[i].Type==JTokenType.String && remove.Contains((string)values[i]))values.RemoveAt(i);
+        }
+        void ApplyStagedAchievements(JObject profile)
+        {
+            if(stagedAchievements.Count==0)return;
+            var rawAch=Opening.Profile["AchievementsJson"];
+            var achOrig=rawAch!=null && rawAch.Type==JTokenType.String && !string.IsNullOrWhiteSpace((string)rawAch)
+                ?Data.Object((string)rawAch):null;
+            var ach=achOrig!=null?Data.Copy(achOrig):new JObject();
+            var completed=ach["CompletedAchievements"] as JArray;
+            if(completed==null)ach["CompletedAchievements"]=completed=new JArray();
+            var scores=ach["Scores"] as JArray;
+            if(scores==null)ach["Scores"]=scores=new JArray();
+            if(ach["TrackerState"]==null || ach["TrackerState"].Type==JTokenType.Null)
+                ach["TrackerState"]=new JObject{["keys"]=new JArray(),["values"]=new JArray()};
+            foreach(var item in stagedAchievements.Values){
+                var def=item.Def;
+                if(def.IsScoreBased){
+                    int target=item.Unlock?Math.Max(OpeningAchievementScore(def),def.ScoreMaxValue):0;
+                    JObject existing=null;
+                    foreach(var token in scores){
+                        if(token is JObject o && o["Value1"]?.Type==JTokenType.String && (string)o["Value1"]==def.ScoreId){existing=o;break;}
+                    }
+                    if(existing!=null)existing["Value2"]=target;
+                    else scores.Add(new JObject{["Value1"]=def.ScoreId,["Value2"]=target});
+                }else if(item.Unlock){
+                    if(!completed.Any(t=>t.Type==JTokenType.String && (string)t==def.Id))completed.Add(def.Id);
+                }else{
+                    for(int i=completed.Count-1;i>=0;i--)
+                        if(completed[i].Type==JTokenType.String && (string)completed[i]==def.Id)completed.RemoveAt(i);
+                }
+            }
+            if(achOrig==null || !JToken.DeepEquals(ach,achOrig))profile["AchievementsJson"]=Data.Json(ach);
+            var revoked=stagedAchievements.Values.Where(x=>!x.Unlock).Select(x=>x.Def).ToArray();
+            if(revoked.Length==0)return;
+            var revokedIds=new HashSet<string>(revoked.Select(d=>d.Id),StringComparer.Ordinal);
+            var revokedTrophies=new HashSet<string>(revoked.Where(d=>d.HasTrophy).Select(d=>d.TrophyId),StringComparer.Ordinal);
+            var rawProg=Opening.Profile["ProgressionJson"];
+            if(rawProg!=null && rawProg.Type==JTokenType.String && !string.IsNullOrWhiteSpace((string)rawProg)){
+                var progOrig=Data.Object((string)rawProg);
+                var prog=Data.Copy(progOrig);
+                RemoveStringSetValues(prog,"_previouslyCompletedAchievements",revokedIds);
+                if(revokedTrophies.Count>0){
+                    RemoveStringSetValues(prog,"_unlockedObjects",revokedTrophies);
+                    RemoveStringSetValues(prog,"_newUnlockedObjects",revokedTrophies);
+                    RemoveStringSetValues(prog,"_seenNewIndicators",revokedTrophies);
+                }
+                if(!JToken.DeepEquals(prog,progOrig))profile["ProgressionJson"]=Data.Json(prog);
+            }
+            if(revokedTrophies.Count>0){
+                var rawUnlocks=Opening.Profile["UnlocksJson"];
+                if(rawUnlocks!=null && rawUnlocks.Type==JTokenType.String && !string.IsNullOrWhiteSpace((string)rawUnlocks)){
+                    var unlocksOrig=Data.Object((string)rawUnlocks);
+                    var unlocks=Data.Copy(unlocksOrig);
+                    if(unlocks["Unlocked"] is JArray list){
+                        for(int i=list.Count-1;i>=0;i--){
+                            if(list[i] is JObject o && (string)o["_category"]=="Furniture" && revokedTrophies.Contains((string)o["_id"]??""))
+                                list.RemoveAt(i);
+                        }
+                    }
+                    if(!JToken.DeepEquals(unlocks,unlocksOrig))profile["UnlocksJson"]=Data.Json(unlocks);
+                }
+            }
         }
 
         internal byte[] Encode()
         {
-            if(StagedChanges.Count==0)return (byte[])Original.Clone();
+            if(!HasStagedChanges)return (byte[])Original.Clone();
             var root=Data.Copy(Root);
             var profile=Data.Copy(Profile);
             foreach(int i in dirtyStashes){
@@ -226,6 +393,7 @@ namespace DeathWorkshop
                 var text=Data.Json(stashes[i]);profile["Stashes"]["StashJsons"][i]=text;
                 if(i==0)profile["StashJson"]=text; // Profile.SaveState also emits the default chest mirror.
             }
+            ApplyStagedAchievements(profile);
             root["serializedSaveData"]["values"][profileIndex]=Data.Json(profile);
             var plain=Data.Utf8.GetBytes((bom?"\uFEFF":"")+Data.Json(root));
             using(var mem=new MemoryStream()){

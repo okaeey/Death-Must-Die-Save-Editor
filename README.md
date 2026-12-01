@@ -1,57 +1,77 @@
 # Death Workshop
 
-Death Workshop **1.0.1** is a standalone item generator and inventory editor for **Death Must Die**.
+Death Workshop **1.0.2** is a standalone item, gold, and achievement editor for **Death Must Die** on Windows.
 
 ## Before you use it
 
-- **Unofficial tool.** Death Workshop is an independently developed third-party application. It has no affiliation with, endorsement from, sponsorship by or support from Realm Archive or the developers of Death Must Die.
-- **Compatibility.** Developed and tested for the English-language Steam edition of **Death Must Die 0.8.8a** on **Windows**, Steam build **21650210**. Compatibility with other operating systems, languages, storefronts and game versions is unverified. Future game updates may break compatibility.
-- **AI-assisted development.** Artificial intelligence substantially assisted with reverse engineering, programming, debugging, testing and documentation. Undiscovered bugs and implementation errors may remain.
-- **Maintenance and support.** This began as a personal project and is being shared for other players who may find it useful. There are currently no plans for active maintenance, bug fixes, new features, compatibility updates or ongoing support.
+- **Unofficial tool.** Death Workshop is an independently developed third-party application. It has no affiliation with, endorsement from, sponsorship by, or support from Realm Archive or the developers of Death Must Die.
+- **Compatibility.** Built and tested for the English-language Steam edition of **Death Must Die 0.8.8a** on **Windows** (Steam build **21650210**). Other operating systems, languages, storefronts, and game versions are not supported. Future game updates may break compatibility.
+- **AI-assisted development.** Artificial intelligence substantially assisted with development, debugging, testing, and documentation. Undiscovered bugs or errors may remain.
+- **Personal project.** This started as a personal project and is shared for other players who may find it useful. There are currently no plans for active maintenance, bug fixes, new features, compatibility updates, or ongoing support.
 
-## Manually back up all saves first
+## Back up your saves first
 
-**Make an independent backup of your entire Saves folder before using Death Workshop.** Built-in backup and restoration are additional safeguards. Keep your manual copy in a separate location.
+**Make your own copy of your entire Saves folder before editing anything.** Death Workshop makes an automatic backup every time it saves, but keeping a separate manual copy is the safest protection.
 
-The default Windows save location is below. You can paste this path directly into the Windows File Explorer address bar.
+Paste this path into the Windows File Explorer address bar to open your save folder:
 
-~~~text
+```text
 %USERPROFILE%\AppData\LocalLow\Realm Archive\Death Must Die\Saves
-~~~
+```
 
-1. Completely close Death Must Die. If you use Steam Cloud, wait for it to finish syncing.
-2. Copy the **entire Saves folder** to a separate safe location outside the game's save directory.
-3. Open your backup and verify that its files and subfolders match the original before editing any items.
+1. Completely close **Death Must Die** and wait for Steam Cloud to finish syncing (if enabled).
+2. Copy the entire **Saves** folder to a separate safe location (such as your Desktop or Documents folder).
+3. Open your copy to confirm the save files are there before you start editing.
 
-Keep the game closed while applying changes. If Steam Cloud reports a conflict, check which copy you want to keep before resolving it.
+Always keep the game closed while saving changes. If Steam Cloud ever reports a save conflict, check carefully which copy you want to keep before choosing.
 
-## Features
+## Download & get started
 
-- Create custom items or edit existing equipment in a dark-themed workspace with class and location browsing.
-- Search for modifiers with status badges and filters, enter desired bonuses, inspect `ⓘ` mechanics notes and preview the actual item contribution.
-- Customize supported values, rounding and optional experimental ceilings in advanced modifier settings, and reuse item builds as presets.
-- Send new items to free backpack or stash slots, and recover a saved profile from an editor backup.
-- Find the game and save profiles automatically or choose folders manually.
+1. Download **DeathWorkshop-1.0.2-Windows.zip** from the repository's **Releases** page.
+2. Extract **all files** into one folder (keep `DeathWorkshop.exe`, `DeathWorkshop.exe.config`, and `Newtonsoft.Json.dll` side by side).
+3. Double-click **DeathWorkshop.exe** to launch.
 
-## Download and install
+Death Workshop requires **.NET Framework 4.8** (already included with Windows 10 and 11) and the supported Steam installation of Death Must Die. It runs completely offline with no account, installation wizard, or coding tools required.
 
-Once the release is published, download **DeathWorkshop-1.0.1-Windows.zip** from the repository’s **Releases** tab. Extract the entire archive and open **DeathWorkshop.exe**. Keep the DLL and configuration file beside it.
+## How to use it
 
-Death Workshop requires **.NET Framework 4.8** and the supported game installation. The editor runs locally and needs no developer tools, Death Workshop account or internet connection.
+### 1. Choose your game & save slot
+When you first open Death Workshop, it looks for your Steam installation and save slots automatically. Pick the save slot you want to edit and click **Open profile**. You can switch save slots or browse for folders manually anytime with **Game & saves…**.
 
-## Create or edit an item
+### 2. Create or edit items
+- **Create a new item:** Click **Generate item…**, pick an item base, rarity, and tier, then choose an open backpack or stash location for it.
+- **Edit an existing item:** Pick a location from the **Locations** panel on the left and double-click any item to edit it. Some unique items use fixed templates — where offered, use **Duplicate / template…** to make an editable copy.
+- **Add or edit modifiers:** Use **Add modifiers** to search and filter effects. Badges show which modifiers are already **✓ Added**, apply a **Debuff**, or currently have **No effect** in this game version. Hover any `ⓘ` icon for plain-English tips, check the live preview, and click **Add modifier**. Switch to **Current modifiers** to adjust or remove bonuses already on the item.
+- **Optional experimental values:** Expand **Advanced modifier settings** to adjust rounding, tooltip highlighting, or turn on **Allow experimental values** for higher limits during the current session (this resets to off whenever you reopen Death Workshop).
+- **Reuse builds as presets:** Use **Save preset** inside the item editor to export an item build, and **Open preset…** on the main screen to load it again later.
 
-1. Select your game installation and save profile.
-2. Choose **Generate item** and pick an item base. Search for a modifier such as **Attack Damage**, enter a desired bonus, then review the preview and choose **Add modifier**.
-3. Choose a backpack or stash destination with free space. To edit an existing item, double-click it in the inventory list and change its modifiers.
-4. With the game closed, choose **Review & apply** to check and write your staged changes. The editor makes a backup before writing.
+### 3. Edit Gold & achievements
+Click **Gold & achievements…** on the main toolbar to edit your profile's gold or unlock/lock achievements:
+- **Gold:** Enter the amount you want (or turn on session-only experimental values for a higher cap).
+- **Achievements:** Search or filter by category/status and check or uncheck any achievement, or use **Unlock all** and **Revert changes**.
+- **Important Steam note:** **Unlocking** an achievement here will automatically sync and unlock it on Steam the next time you load this save while connected to Steam. **Unchecking** an achievement only updates your local save (resetting progress to `0` for score-based achievements and removing any linked Lobby trophy) — it will **not** remove achievements that are already unlocked on Steam.
 
-See the [user guide](USER_GUIDE.md) for advanced editing, presets, recovery and troubleshooting.
+### 4. Save changes & restore backups
+- **Save your draft:** All item, gold, and achievement edits stay in a draft until you save. Close **Death Must Die**, click **Review & save…**, check the color-coded summary of what will change, and click **Back up & save**.
+- **Restore a backup:** Death Workshop saves a verified backup before every write. To undo a change, close the game, click **Backups…**, select the snapshot and save slot you want, and click **Restore slot**.
 
-## Testing and limitations
+## Testing & limitations
 
-I have personally tested this on my existing save with the supported Windows Steam installation, as well as completing multiple runs on Act 3 while using the edited items without any issue. Adding many modifiers may cause text to go off screen in game, but the item still functions as expected when equipped. Sustained combat with extreme values or interacting effects has limited coverage. Unusual or excessively powerful combinations can cause unexpected gameplay behaviour, instability or poor performance. A preview shows an item's contribution. The final effect can depend on the character, other equipment or the situation.
+I have personally tested Death Workshop on my own existing save with the supported Windows Steam installation, including completing multiple Act 3 runs using edited items without issue. Adding a very large number of modifiers can cause item text to extend off screen in-game, though the item still works when equipped. Sustained gameplay with extreme values or unusual modifier combinations has limited testing and may cause unexpected gameplay behavior, instability, or poor performance. Item previews show an item's own contribution; final in-game stats can still depend on your character, other gear, and active effects.
 
-## Source and licensing
+## Quick troubleshooting
 
-See the [build instructions](BUILDING.md) to compile and package the application. Death Workshop is licensed under the [MIT License](LICENSE). Third-party dependencies retain their respective licenses. See [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) for additional information. The application reads game data from your installation.
+| Issue | What to try |
+|---|---|
+| Game not found or unsupported | Open **Game & saves…** and select the folder containing `Death Must Die.exe`. If your game updated past **0.8.8a** (build **21650210**), stop editing so your save stays safe. |
+| No save profile appears | Start the game once to create a save slot, close it completely, then click **Reload** or rescan in **Game & saves…**. |
+| Save changed on disk | Close Death Must Die, wait for Steam Cloud to finish syncing, click **Reload**, and reapply your edits. |
+| Backpack or stash is full | Pick a different backpack or stash page with free slots when choosing a destination. |
+| Desired bonus is not available | Check the allowed range and closest previewed result, or try a different item tier. |
+| Permission error or disk full | Make sure the game is closed, check free disk space, and confirm Windows lets you write to your Saves folder. |
+
+## License & more info
+
+Death Workshop is licensed under the [MIT License](LICENSE). Third-party notices are included in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). The application reads game data directly from your local installation.
+
+For version history, see `docs/CHANGELOG.md` in the repository. If you want to compile or package Death Workshop from source, see `docs/BUILDING.md`.

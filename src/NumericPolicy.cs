@@ -54,6 +54,78 @@ namespace DeathWorkshop
                         return new RangePolicy("Action frequency",3,8,"Scales both Weapon Attack Speed (+0.2%/level) and global Cooldown Speed (+0.3%/level). Default caps Cooldown Speed at +300% (1,000 levels); experimental extends to +800% (2,666 levels).");
                     case "velocity_interval":
                         return new RangePolicy("Action frequency",3,8,"Scales both global Projectile Velocity (±10%/level) and Tick Interval Speed (±4%/level) via multiplicative passes. Default caps Interval Speed change at 300%; experimental extends to 800%.");
+                    case "bro_master_rarity":
+                        return new RangePolicy("Rarity roll",10,100,"Ability_GlobalStatChangePerItemWithRarity adds flat percentage points (+2%/level per equipped Common item) directly to GlobalStatId.Probability_Master, the same additive pool as Master Offers. RewardGenerator.RandomRarity saturates cleanly at 100% and excess points only offset penalties. Default caps at +1,000% per Common item (500 levels); experimental extends to +10,000% (5,000 levels).");
+                    case "boon_damage":
+                        return new RangePolicy("Conditional damage",100,1000,"Ability_BoonStatChange adds positive multiplicative Damage (pow mult) to matching blessings. Default caps at +10,000%; experimental extends to +100,000%.");
+                    case "global_dps":
+                        return new RangePolicy("Special damage",100000,5000000,"Ability_GlobalDamagePerSec ticks once per integer second and deals flat EffectValue (val) damage to active enemies (below the 1E+07 tooltip notation threshold). Default caps at 100,000; experimental extends to 5,000,000. Note: in build 21650210, Sandsword populates per instead of val so its handler deals 0 damage.");
+                    case "god_limit":
+                        return new RangePolicy("God limit",10000,100000,"Ability_GodLimit adds Floor(st1) (+100/level) to IRewardsSystem.GodLimit (base 3). Level 1 already allows all gods in the game; default caps at 100 levels (+10,000); experimental extends to 1,000 levels (+100,000).");
+                    case "malady_area":
+                        return new RangePolicy("Geometry",16,64,"Ability_Malady spreads Burning on enemy death within Area (3.2 units/level, displayed as 320/level). Default caps at 5 levels (Area 1,600); experimental extends to 20 levels (Area 6,400).");
+                    case "monster_curse":
+                        return new RangePolicy("Monster curse",10,100,"Ability_MonsterStatMultiplier applies negative multiplicative modifiers through StatRules.ApplyModifier (val / (1 - mod)), so monster stats stay strictly positive even below -100%. Default caps at -1,000%; experimental extends to -10,000%.");
+                    case "multi_strike":
+                        return new RangePolicy("On-event chance",1.02,10.02,"Ability_MultiStrike rolls RngEx.RollChance(cha) with a fixed extra-attack cap (st1 = 2), saturating cleanly at 100% without loop explosion. Default reaches 100% (34 levels); experimental extends to 1,000% (334 levels).");
+                    case "pariah_dr_cliff":
+                        return new RangePolicy("Damage reduction",1,40,"DamageEx.WithDamageReduction multiplies incoming damage by (1 - total DR) without clamping, after adding Armor DR. Default caps at Level 10 (100% DR alone; positive Armor can still push total DR above 100% and invert hits into healing); experimental extends to 400 levels.");
+                    case "snowman_dr_cliff":
+                        return new RangePolicy("Damage reduction",30,500,"Effect_StatChange adds +98% Damage Reduction for 2.5 sec/level on a fixed 30 sec cooldown. Default caps at Level 12 (30 sec) so triggers never overlap; Level 13+ allows overlapping triggers to stack 196% DR and invert incoming hits into healing. Experimental extends to 200 levels (500 sec).");
+                    case "well_heal":
+                        return new RangePolicy("Healing",100,1000,"Scales Instant_Heal well healing via WellLifegainMultiplier (positive additive multiplier). Default caps at +10,000% (33 levels); experimental extends to +100,000% (333 levels).");
+                    case "crit_damage":
+                        return new RangePolicy("Critical modifier",10,100,"Adds flat Critical Damage (StatId.CritChanceDamage) via Ability_StatChange. Default caps at +1,000% (666 levels); experimental extends to +10,000% (6,666 levels).");
+                    case "status_resist":
+                        return new RangePolicy("Status resistance",1.05,10.05,"Adds flat StatusDodgeChance (stadod), checked via RngEx.RollChance on negative statuses and saturating cleanly at 100%. Default reaches 100%; experimental extends to 1,000% to offset penalties.");
+                    case "serpent_length":
+                        return new RangePolicy("Summon cap",10,100,"Adds flat segment count (cnt) to Aegir's Sea Serpent summon. Default caps at +10 segments; experimental extends to +100 segments.");
+                    case "frozen_duration":
+                        return new RangePolicy("Duration",10,100,"Multiplies Frozen status duration via St.frozen dur (mult) without spawning extra entities. Default caps at +1,000% (100 levels); experimental extends to +10,000% (1,000 levels).");
+                    case "next_attack_damage":
+                        return new RangePolicy("Conditional damage",100,1000,"Ability_StatChangeUntilAttack scales only the Attack Damage multiplier (st1) until the next attack or fixed duration expires; Attack Speed (st2) and cooldown stay fixed. Default caps at +10,000%; experimental extends to +100,000%.");
+                    case "damage_transfer":
+                        return new RangePolicy("Stat transfer",10,100,"Ability_StatTransfer copies a percentage (st1) of source damage modifiers using GetPassValueWithoutTransfers, preventing cyclic feedback loops. Default caps at 1,000% transfer; experimental extends to 10,000%.");
+                    case "speed_transfer":
+                        return new RangePolicy("Stat transfer",8,80,"Ability_StatTransfer copies a percentage (st1, +80%/level) of Cooldown Speed to Weapon Attack Speed via GetPassValueWithoutTransfers (cycle-free). Default caps at 10 levels (800% transfer); experimental extends to 100 levels (8,000%).");
+                    case "trigger_repeat":
+                        return new RangePolicy("On-event chance",1,10,"Ability_TriggerRepeat enforces an anti-recursion guard (ev.IsRepeat) and rolls RngEx.RollChance(cha), saturating cleanly at 100% (100 levels). Default caps at 100%; experimental extends to 1,000% where excess points offset penalties.");
+                    case "bonus_per_stack":
+                        return new RangePolicy("Conditional damage",10,100,"Ability_BonusDamagePerStatusStack multiplies stack count by per (+5%/level per stack) on Strike hits against enemies carrying TheBlindWood. Default caps at +1,000% per stack (200 levels); experimental extends to +10,000% per stack (2,000 levels).");
+                    case "buff_duration":
+                        return new RangePolicy("Duration",60,600,"Effect_ApplyStatus (custom_dur) passes dur to a self-buff status that refreshes rather than spawning extra entities. Default caps at 60 sec; experimental extends to 600 sec.");
+                    case "forgiver_status":
+                        return new RangePolicy("Status application",6,60,"Effect_ApplyStatus applies the permanent TheForgiver debuff (+60% incoming damage from the Statuses table). In build 21650210, st1 scales the tooltip readout without changing the applied debuff's fixed +60% modifier. Default caps at 10 levels; experimental extends to 100 levels.");
+                    case "status_stack_count":
+                        return new RangePolicy("Entity or hit count",10,100,"Loops Floor(cnt) times per trigger creating status instances. Default caps at 10 stacks per trigger; experimental extends to 100 stacks.");
+                    case "triggered_chance":
+                        return new RangePolicy("On-event chance",1,10,"Scales event trigger chance (cha) via AbilityTrigger.LoopProbabilityStat. Default caps at 100% (single activation per event); experimental extends to 1,000% (up to 10 queued activations per event).");
+                    case "looter_gold":
+                        return new RangePolicy("Resource reward",10000,100000,"Effect_DropGold rolls RunRng.GetNext(Floor(st1), Floor(st2) + 1) with st1=500/level and fixed st2=500. Level 1 drops 500 gold; Level 2+ drops random gold in [502, 500\u00d7level] without throwing or going negative. Default caps at 20 levels (up to 10,000 gold); experimental extends to 200 levels (up to 100,000 gold).");
+                    case "triggered_heal_flat":
+                        return new RangePolicy("Triggered healing",10000,100000,"Effect_HealEntity heals flat Life (val) on matching Strike triggers. Default caps at 10,000 Life; experimental extends to 100,000 Life.");
+                    case "triggered_heal_pct":
+                        return new RangePolicy("Triggered healing",1.2,12,"Effect_HealEntity heals a percentage of maximum Life (per, +12%/level) when entering a form; LifeGain clamps cleanly at maximum Life. Default caps at 10 levels (120% max Life); experimental extends to 100 levels (1,200% max Life).");
+                    case "projectile_burst":
+                        return new RangePolicy("Entity or hit count",10,100,"Spawns Floor(cnt) projectiles per trigger on a fixed cooldown. Default caps at 10 projectiles; experimental extends to 100 projectiles.");
+                    case "spawn_burst":
+                        return new RangePolicy("Entity or hit count",36,360,"Spawns Floor(cnt) projectile or meteor entities per proc (4/level for Hookah, 9/level for Godrage). Default caps at 36 entities per proc (9 levels for Hookah, 4 levels for Godrage); experimental extends to 360 entities per proc (90 / 40 levels).");
+                    case "triggered_regen":
+                        return new RangePolicy("Healing",1000,10000,"Effect_StatChange adds flat Life Regeneration (+0.5/level) for 3 sec on a 6 sec cooldown when taking damage (non-overlapping). Default caps at +1,000/sec (2,000 levels); experimental extends to +10,000/sec (20,000 levels).");
+                    case "triggered_evasion":
+                        return new RangePolicy("Raw evasion",1000000,5000000,"Effect_StatChange adds temporary flat Evasion entering the asymptotic dodge curve. Default caps at 1,000,000 raw Evasion; experimental extends to 5,000,000 (staying below the game tooltip's 1E+07 scientific-notation threshold).");
+                    case "triggered_health":
+                        return new RangePolicy("Health",100000,1000000,"Effect_StatChange adds flat Maximum Life per trigger. Default caps at +100,000 Life per trigger; experimental extends to +1,000,000.");
+                    case "triggered_pull":
+                        return new RangePolicy("Geometry",100,300,"Effect_StatChange adds permanent flat Pull Area (+0.1 units/level, displayed as +10) on gold pickup. Default caps at +100 units per pickup (1,000 levels); experimental extends to +300 (3,000 levels).");
+                    case "triggered_movement":
+                        return new RangePolicy("Movement",8,32,"Effect_StatChange adds flat Movement Speed (+0.01/level, displayed as +1) for 60 sec on Summon. Default caps at +8 per stack (800 levels); experimental extends to +32 (3,200 levels).");
+                    case "triggered_summon_cap":
+                        return new RangePolicy("Summon cap",10,100,"Effect_StatChange adds permanent Maximum Summon Count (+1/level) every 180 Casts. Default caps at +10 cap per trigger; experimental extends to +100.");
+                    case "triggered_damage":
+                        return new RangePolicy("Damage",100,1000,"Effect_StatChange adds positive multiplicative Damage (pow mult) per trigger. Default caps at +10,000% per trigger; experimental extends to +100,000%.");
+                    case "triggered_damage_penalty":
+                        return new RangePolicy("Damage",10,100,"Effect_StatChange applies negative multiplicative Damage (pow mult) through StatRules.ApplyModifier (val / (1 - mod)), staying strictly positive even below -100%. Default caps at -1,000% per trigger; experimental extends to -10,000%.");
                 }
             }
             if(s.AuthoredOnly) return new RangePolicy("Scripted ability",0,0,"Available levels are 1, installed same-tier template and slot examples, and individually tested levels. Context, triggers and secondary parameters may change with levels.");
@@ -63,12 +135,12 @@ namespace DeathWorkshop
             if(s.IsRarityRoll) return new RangePolicy("Rarity roll",10,100,"Ordered Bernoulli rolls saturate at one. Extra points can offset penalties. A Legend roll requires an eligible Master menu.");
             if(s.Code=="miuniq%" || s.Code=="miuniq%-") return new RangePolicy("Unique drop input",10,100,"The loot generator clamps its final unique chance to [0,1]. This component changes the global input. Other loot rules and subtype eligibility still apply.");
             if(s.Ability=="gstatm_base" && s.Target.StartsWith("p") && new[]{"pcomm","prare","pepic","pmyth","pimmo"}.Contains(s.Target))return new RangePolicy("Loot rarity modifier",10,100,"LootGenerator applies the modifier to a rarity weight, then uses the resulting weighted set. This is not an absolute drop chance.");
+            if(s.Ability=="boon_slot") return new RangePolicy("Boon slots",10,100,"BoonManager.ModifySlots resizes each SkillSlot array cleanly across all 6 slot types (Attack, Dash, Strike, Cast, Power, Summon) and clamps negative totals at 0. Default caps at 10 slots; experimental extends to 100 slots to keep slot-icon UI allocation bounded.");
             if(s.Step<0 && !(s.Ability=="sc" && s.Pass=="mult")) return new RangePolicy("Reduction",0,0,"A negative contribution can affect a divisor, quantity or downstream multiplier. Tested authored levels are available; a wider downstream envelope is unresolved.");
             if(s.Ability=="gstatm_base") return new RangePolicy("Selection weight",10,100,"Flat contribution to a global used by the selection system. Relative weights depend on the other entries. Large values were checked for parameter and price arithmetic.");
             if(s.Ability=="god_weight") return new RangePolicy("God draw weight",10,100,"A flat addition to one god's weight changes selection among eligible gods.");
             if(s.Ability=="reroll" || s.Ability=="banish" || s.Ability=="skip") return new RangePolicy("Offer charges",10000,100000,"The handler adds a rounded integer maximum. Each charge is spent by an individual player action.");
             if(s.Ability=="revivals") return new RangePolicy("Revivals",100,1000,"The integer maximum is consumed on a death event. Repeated live death and revival cycles are unmeasured.");
-            if(s.Ability=="boon_slot") return new RangePolicy("Boon slots",0,0,"BoonManager allocates a slot array with this count. Large arrays and their UI have no representative live performance measurement.");
             if(s.Ability=="heal_self_flat") return s.Parameter=="cha" ? new RangePolicy("On-event chance",2,10,"A chance to heal on a matching event. Trigger density and final healing also depend on the run.") : new RangePolicy("Triggered healing",10000,100000,"Flat healing per matching event. Downstream healing depends on health and other effects.");
             if(s.Ability=="dmg_vs") return new RangePolicy("Conditional damage",100,1000,"A component on a damage event with matching conditions. Final hit damage also depends on the attack and target.");
             switch(s.Target){

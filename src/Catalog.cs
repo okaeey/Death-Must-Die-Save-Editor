@@ -85,16 +85,34 @@ namespace DeathWorkshop
         internal JArray Fixed = new JArray();
         public override string ToString()=>PickerLabel??Name;
     }
+    internal sealed class AchievementDef
+    {
+        internal string Id,Name,Condition,Category,CategoryLabel,Prerequisite,ScoreId,TrophyId,TrophyName;
+        internal int ScoreMaxValue;
+        internal bool IsScoreBased=>!string.IsNullOrEmpty(ScoreId);
+        internal bool HasTrophy=>!string.IsNullOrEmpty(TrophyId);
+    }
     internal sealed class Catalog
     {
         internal static readonly string[] Types={"Weapon","Head","Torso","Hands","Waist","Feet","Ring","Amulet","Relic","Jewel","Lore"};
         internal static readonly string[] Rarities={"Broken","Common","Rare","Epic","Mythic","Immortal"};
         static readonly string[] typeCodes={"weap","head","tors","hand","wais","feet","ring","amul","reli","jewl","lore"};
         static readonly string[] rarityCodes={"brok","comm","rare","epic","myth","immo"};
+        static readonly Dictionary<string,string> TrophyFurniture=new Dictionary<string,string>(StringComparer.Ordinal){
+            {"Ach_Trophy_Skeleton","TrophySkeleton"},
+            {"Ach_Trophy_Ooze","TrophyOoze"},
+            {"Ach_Trophy_Summoner","TrophySummoner"},
+            {"Ach_Trophy_Shielder","TrophyShielder"},
+            {"Ach_Trophy_BlackKnight","TrophyBlackKnight"},
+            {"Ach_Trophy_VampireLord","TrophyVampireLord"}
+        };
         internal readonly Dictionary<string,Stat> Stats=new Dictionary<string,Stat>(StringComparer.Ordinal);
         internal readonly Dictionary<string,BaseItem> Bases=new Dictionary<string,BaseItem>(StringComparer.Ordinal);
         internal readonly Dictionary<string,string[]> ClassCharacters=new Dictionary<string,string[]>(StringComparer.Ordinal);
         internal readonly Dictionary<string,string> CharacterNames=new Dictionary<string,string>(StringComparer.Ordinal);
+        internal readonly List<AchievementDef> Achievements=new List<AchievementDef>();
+        internal readonly Dictionary<string,AchievementDef> AchievementsById=new Dictionary<string,AchievementDef>(StringComparer.Ordinal);
+        internal readonly List<(string Code,string Label)> AchievementCategories=new List<(string,string)>();
         internal readonly Installation Install;
         internal bool AllowExperimental;
         internal Catalog(Installation install)
@@ -156,15 +174,23 @@ namespace DeathWorkshop
                     bool damage=stat.Ability=="dmg_vs" && param=="per";
                     bool heal=stat.Ability=="heal_self_flat" && param=="val";
                     bool scalar=stat.Ability=="sc" && (stat.Pass=="base" || stat.Pass=="mult") &&
-                        (param=="val" || param=="per") && new[]{"pow","arm","eva","hp","hpr","hpg","cch"}.Contains(stat.Target);
-                    if(statusChance || damage || heal || scalar){
+                        (param=="val" || param=="per") && new[]{"pow","arm","eva","hp","hpr","hpg","cch","cspd","spd"}.Contains(stat.Target);
+                    bool boonSlot=stat.Ability=="boon_slot" && param=="st1";
+                    bool godWeight=stat.Ability=="god_weight" && param=="st1";
+                    bool boonDamage=stat.Ability=="sc_boon" && param=="per";
+                    bool frozenDur=stat.Code=="WintersEmbrace" && param=="per";
+                    bool globalDpsVal=stat.Code=="sp6" && param=="val";
+                    if(statusChance || damage || heal || scalar || boonSlot || godWeight || boonDamage || frozenDur || globalDpsVal){
                         stat.ReviewedSpecial=true;stat.Simple=true;stat.Parameter=param;
                         stat.Amount=stat.Step=Number(r[i-1]);
+                        if(boonDamage)stat.SpecialScaleKind="boon_damage";
+                        else if(frozenDur)stat.SpecialScaleKind="frozen_duration";
+                        else if(globalDpsVal)stat.SpecialScaleKind="global_dps";
                     }
                 }
                 stat.Display.Read(r,growthStarts,growthCounts);
-                if(!stat.Simple && growingValues.Count>=2){
-                    ConfigureAuditedMultiParam(stat,growingValues);
+                if(!stat.Simple && growingValues.Count>=1){
+                    ConfigureAuditedSpecial(stat,growingValues);
                 }
                 stat.Policy=RangePolicy.For(stat);
                 if(string.IsNullOrWhiteSpace(stat.Name))stat.Name=Words(stat.Code);
@@ -196,6 +222,7 @@ namespace DeathWorkshop
             var classes=local.Table("Loc_ItemClasses");var characters=local.Table("Loc_CharacterNames");
             foreach(var pair in characters)CharacterNames[pair.Key]=ItemPresentation.Plain(pair.Value);
             LoadCharacterClasses(b,characters);
+            LoadAchievements(b,local);
             foreach(var item in Bases.Values){
                 if(classes.TryGetValue(item.Class,out var cls))item.ClassLabel=ItemPresentation.Plain(cls);
                 if(characters.TryGetValue(item.Character,out var hero))item.CharacterLabel=ItemPresentation.Plain(hero);
@@ -220,9 +247,9 @@ namespace DeathWorkshop
                 int sequence=0;foreach(var bitem in group.OrderBy(x=>x.Code,StringComparer.Ordinal))bitem.PickerLabel+=" · Variant "+(++sequence);
             }
         }
-        static void ConfigureAuditedMultiParam(Stat stat,List<(string id,double rate)> growing)
+        static void ConfigureAuditedSpecial(Stat stat,List<(string id,double rate)> growing)
         {
-            bool pureDamage=stat.Special && growing.All(g=>(g.id=="minpow" || g.id=="maxpow") && g.rate>0);
+            bool pureDamage=stat.Special && growing.Count>=2 && growing.All(g=>(g.id=="minpow" || g.id=="maxpow") && g.rate>0);
             if(pureDamage){
                 double maxRate=growing.Max(g=>g.rate);
                 stat.ReviewedSpecial=true;
@@ -230,63 +257,126 @@ namespace DeathWorkshop
                 stat.ScaleAmount=stat.ScaleStep=maxRate;
                 return;
             }
+            if(growing.Count>=2){
+                switch(stat.Code){
+                    case "TerracottaAmulet":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="summon_pool";
+                        stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                    case "CrystalBall":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="world_weight";
+                        stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                    case "DiabolicII":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="burn_damage";
+                        stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                    case "FallOfTheKing":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="damage_mult";
+                        stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                    case "Madness":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="madness_speed";
+                        stat.ScaleAmount=stat.ScaleStep=growing[1].rate;return;
+                    case "MermaidTear":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="dash_distance_special";
+                        stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[0].rate);return;
+                    case "SnowswatchSnowGlobe":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="snowglobe_speed";
+                        stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                    case "Iceblock":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="damage_reduction_cliff";
+                        stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[0].rate);return;
+                    case "TheCaterpillar":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="caterpillar_armor";
+                        stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[0].rate);return;
+                    case "TheDeathAdder":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="death_adder_kill";
+                        stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                    case "TheNecromancersAmulet":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="summon_cap";
+                        stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing.First(g=>g.id=="mcnt").rate);return;
+                    case "FlyingCarpet":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="flying_carpet";
+                        stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing.First(g=>g.id=="per").rate);return;
+                    case "Shepherd":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="shepherd";
+                        stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing.First(g=>g.id=="per").rate);return;
+                    case "soh6":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="fire_trails";
+                        stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing.First(g=>g.id=="cha").rate);return;
+                    case "JadeRabbit":
+                        stat.ReviewedSpecial=true;stat.SpecialScaleKind="boon_slot_special";
+                        stat.ScaleAmount=stat.ScaleStep=1;return;
+                    case "drng%":
+                    case "drng%-":
+                        stat.SpecialScaleKind="dash_distance_dual";
+                        stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[0].rate);return;
+                    case "s%":
+                        stat.SpecialScaleKind="dual_speed";
+                        stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
+                    case "v%":
+                    case "v%-":
+                        stat.SpecialScaleKind="velocity_interval";
+                        stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[1].rate);return;
+                }
+                return;
+            }
+            if(!stat.Special || growing.Count!=1)return;
+            double rate=Math.Abs(growing[0].rate);
+            void Mark(string kind){stat.ReviewedSpecial=true;stat.SpecialScaleKind=kind;stat.ScaleAmount=stat.ScaleStep=rate;}
             switch(stat.Code){
-                case "TerracottaAmulet":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="summon_pool";
-                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
-                case "CrystalBall":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="world_weight";
-                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
-                case "DiabolicII":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="burn_damage";
-                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
-                case "FallOfTheKing":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="damage_mult";
-                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
-                case "Madness":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="madness_speed";
-                    stat.ScaleAmount=stat.ScaleStep=growing[1].rate;return;
-                case "MermaidTear":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="dash_distance_special";
-                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[0].rate);return;
-                case "SnowswatchSnowGlobe":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="snowglobe_speed";
-                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
-                case "Iceblock":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="damage_reduction_cliff";
-                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[0].rate);return;
-                case "TheCaterpillar":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="caterpillar_armor";
-                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[0].rate);return;
-                case "TheDeathAdder":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="death_adder_kill";
-                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
-                case "TheNecromancersAmulet":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="summon_cap";
-                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing.First(g=>g.id=="mcnt").rate);return;
-                case "FlyingCarpet":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="flying_carpet";
-                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing.First(g=>g.id=="per").rate);return;
-                case "Shepherd":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="shepherd";
-                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing.First(g=>g.id=="per").rate);return;
-                case "soh6":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="fire_trails";
-                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing.First(g=>g.id=="cha").rate);return;
-                case "JadeRabbit":
-                    stat.ReviewedSpecial=true;stat.SpecialScaleKind="boon_slot_special";
-                    stat.ScaleAmount=stat.ScaleStep=1;return;
-                case "drng%":
-                case "drng%-":
-                    stat.SpecialScaleKind="dash_distance_dual";
-                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[0].rate);return;
-                case "s%":
-                    stat.SpecialScaleKind="dual_speed";
-                    stat.ScaleAmount=stat.ScaleStep=growing.Max(g=>Math.Abs(g.rate));return;
-                case "v%":
-                case "v%-":
-                    stat.SpecialScaleKind="velocity_interval";
-                    stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[1].rate);return;
+                case "Bro": Mark("bro_master_rarity");return;
+                case "Sandsword": Mark("global_dps");return;
+                case "Possibility": Mark("god_limit");return;
+                case "sp2": Mark("malady_area");return;
+                case "sp7": case "sp8": case "sp9": case "sp10": case "sp11": case "sp12": case "sp13":
+                    Mark("monster_curse");return;
+                case "Qareen": case "soh3": case "Witchsword":
+                    Mark("multi_strike");return;
+                case "AmuletOfThePariah": Mark("pariah_dr_cliff");return;
+                case "SnowswatchSnowman": Mark("snowman_dr_cliff");return;
+                case "CamelsBack": Mark("well_heal");return;
+                case "Critter": Mark("crit_damage");return;
+                case "SnowswatchGingerbreadMan": case "TheUncursed":
+                    Mark("status_resist");return;
+                case "TheSecondTideJewel": Mark("serpent_length");return;
+                case "Dodger": case "SnowswatchStar":
+                    Mark("next_attack_damage");return;
+                case "ScepterOfDomination": case "TheShadowTrail": case "Voodoo2":
+                    Mark("damage_transfer");return;
+                case "SnowswatchGloves": Mark("speed_transfer");return;
+                case "TheEightColorStaff": case "TheScorpionQueen":
+                    Mark("trigger_repeat");return;
+                case "TheBlindWood": Mark("bonus_per_stack");return;
+                case "BookOfTheDead": case "ssum4":
+                    Mark("summon_cap");return;
+                case "Equilibrium": case "TheGeminator":
+                    Mark("buff_duration");return;
+                case "TheForgiver": Mark("forgiver_status");return;
+                case "Voodoo1": case "ArabianNight":
+                    Mark("status_stack_count");return;
+                case "FatSash": case "PirateHat": case "Elysium": case "WalkenBoots":
+                case "Axident": case "CrescentAmulet": case "sod3":
+                case "SnowswatchReindeerToy": case "sod4": case "SnowswatchCostume":
+                    Mark("triggered_chance");return;
+                case "sop2": Mark("looter_gold");return;
+                case "BloodPresence": case "BloodReign":
+                    Mark("triggered_heal_flat");return;
+                case "SnowswatchPineBranch": Mark("triggered_heal_pct");return;
+                case "soc2": Mark("projectile_burst");return;
+                case "Hookah": case "Godrage":
+                    Mark("spawn_burst");return;
+                case "SnowswatchMittens": Mark("triggered_regen");return;
+                case "sod10": case "StylishEvaders":
+                    Mark("triggered_evasion");return;
+                case "Lifedrainer": case "SnowswatchBeard":
+                    Mark("triggered_health");return;
+                case "JadeMonke": Mark("triggered_pull");return;
+                case "SnowswatchFootwear": Mark("triggered_movement");return;
+                case "SnowswatchDress": Mark("triggered_summon_cap");return;
+                case "KoboldGold": case "Lionheart": case "Sacrilige1": case "SharpeningStone1":
+                case "Sliver": case "Sloth3": case "SnowswatchReindeerEars": case "Spellstone":
+                case "TheCreakingWillow": case "TheFanatic": case "TheSage": case "TwinSnakes":
+                    Mark("triggered_damage");return;
+                case "Sacrilige2": case "SharpeningStone2":
+                    Mark("triggered_damage_penalty");return;
             }
         }
         static BaseItem Make(string[] r,bool unique) => new BaseItem {Code=r[1],Name=Words(r[1]),Class=r[3],Character=r[4],Type=Index(typeCodes,r[2]),Unique=unique};
@@ -340,6 +430,48 @@ namespace DeathWorkshop
                 }
             }
             foreach(var pair in map)ClassCharacters[pair.Key]=pair.Value.ToArray();
+        }
+        // Matches Death.Data.Parsing.Parser.ParseAchievements on sharedassets0.assets (ignores # comment columns and unused Loc_AchievementRewards).
+        void LoadAchievements(byte[] b,EnglishNames local)
+        {
+            var lines=AssetLines(b,"Achievements");
+            Data.Require(lines.Length>1 && lines[0].StartsWith("n/a;id;",StringComparison.Ordinal),"Unexpected game table header: Achievements");
+            var names=local.Table("Loc_AchievementNames");
+            var conditions=local.Table("Loc_AchievementConditions");
+            var categories=local.Table("Loc_AchievementCategories");
+            var unlocks=local.Table("Loc_UnlockNotifications");
+            var seenCategories=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var r in lines.Skip(1).Select(x=>x.Split(';')).Where(r=>r[0]=="" && r.Length>10 && r[1]!="")){
+                string id=r[1], cat=r[6], prereq=r[7], scoreId=r[8];
+                int scoreMax=string.IsNullOrEmpty(scoreId)?0:Int(r[9]);
+                Data.Require(names.TryGetValue(id,out var rawName) && !string.IsNullOrWhiteSpace(rawName),"Missing localized achievement name: "+id);
+                Data.Require(conditions.TryGetValue(id,out var rawCondition) && !string.IsNullOrWhiteSpace(rawCondition),"Missing localized achievement condition: "+id);
+                Data.Require(categories.TryGetValue(cat,out var rawCategory) && !string.IsNullOrWhiteSpace(rawCategory),"Missing localized achievement category: "+cat);
+                string condition=ItemPresentation.Plain(rawCondition.Replace("{score}",scoreMax.ToString(CultureInfo.InvariantCulture))).Trim();
+                string trophyId=null, trophyName=null;
+                if(TrophyFurniture.TryGetValue(id,out trophyId)){
+                    Data.Require(unlocks.TryGetValue(trophyId,out var rawTrophy) && !string.IsNullOrWhiteSpace(rawTrophy),"Missing localized trophy name: "+trophyId);
+                    trophyName=ItemPresentation.Plain(rawTrophy).Trim();
+                }
+                var def=new AchievementDef{
+                    Id=id,Name=ItemPresentation.Plain(rawName).Trim(),Condition=condition,
+                    Category=cat,CategoryLabel=ItemPresentation.Plain(rawCategory).Trim(),
+                    Prerequisite=prereq,ScoreId=scoreId,ScoreMaxValue=scoreMax,
+                    TrophyId=trophyId,TrophyName=trophyName
+                };
+                Data.Require(!AchievementsById.ContainsKey(id),"Duplicate achievement ID: "+id);
+                Achievements.Add(def);
+                AchievementsById.Add(id,def);
+                if(seenCategories.Add(cat))AchievementCategories.Add((cat,def.CategoryLabel));
+            }
+            var orderedCats=AchievementCategories.OrderBy(c=>c.Code=="General"?0:1).ToList();
+            AchievementCategories.Clear();
+            AchievementCategories.AddRange(orderedCats);
+            var scoreDefs=Achievements.Where(a=>a.IsScoreBased).ToArray();
+            Data.Require(Achievements.Count==59 && scoreDefs.Length==27 && Achievements.Count(a=>!a.IsScoreBased)==32 &&
+                scoreDefs.Select(a=>a.ScoreId).Distinct(StringComparer.Ordinal).Count()==27 &&
+                Achievements.Count(a=>a.HasTrophy)==6,
+                "Unexpected installed achievements table layout.");
         }
         void DescribeEquip(BaseItem item)
         {

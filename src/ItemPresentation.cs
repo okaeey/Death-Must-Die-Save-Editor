@@ -397,7 +397,7 @@ namespace DeathWorkshop
                     yield return ("Cosmetic weapon tint","Also applies the Serenity weapon color tint while equipped (Ability_SetWeaponColorVariant).",true);
                     break;
                 case "SnowswatchSnowman":
-                    yield return ("Snowman mechanics","Grants Damage Reduction (not Armor) on a 30 sec cooldown, while the self-Freeze effect runs on a separate fixed 60 sec cooldown for 6 sec.",true);
+                    yield return ("Snowman mechanics","Grants +98% Damage Reduction (not Armor) on a 30 sec cooldown while self-Freeze runs on a separate fixed 60 sec cooldown for 6 sec. Levels 1\u201312 (up to 30 sec) stay non-overlapping; Level 13+ can overlap to 196% DR and invert hits into healing.",true);
                     break;
                 case "TheCaterpillar":
                     yield return ("Cocoon mechanics","In build 21650210, the -300% Movement Speed penalty omits the 8-hit counter (triggers on the first hit, 20 sec cooldown) and no attack-disable ability is attached.",true);
@@ -419,6 +419,24 @@ namespace DeathWorkshop
                     break;
                 case "SoftTowel":
                     yield return ("Not attacking delay","Activates after 0.2 sec without attacking (o_not_attacking).",true);
+                    break;
+                case "Bro":
+                    yield return ("Bro (Master Offers)","Adds flat percentage points (+2% per level per equipped Common item) directly to Probability_Master \u2014 the same additive pool as Master Offers (msm%/215). Master rolls saturate cleanly at 100%; excess points only offset penalties.",true);
+                    break;
+                case "AmuletOfThePariah":
+                    yield return ("Damage reduction cliff","Adds flat Damage Reduction (%red) directly before Armor DR is added, and DamageEx.WithDamageReduction multiplies damage by (1 - total DR) without clamping. Above 100% total DR (including Armor), incoming hits invert into healing.",true);
+                    break;
+                case "Sandsword":
+                    yield return ("Build 21650210 discrepancy","Ability_GlobalDamagePerSec deals flat EffectValue (val) damage per second, but Sandsword's table row populates per instead of val (leaving val = 0). In build 21650210, this effect deals 0 damage despite its tooltip readout.",true);
+                    break;
+                case "TheForgiver":
+                    yield return ("Build 21650210 scaling","Effect_ApplyStatus applies the permanent TheForgiver debuff with fixed +60% incoming damage from the Statuses table. Higher levels scale the tooltip's st1 readout without changing the applied debuff's +60% bonus.",true);
+                    break;
+                case "sop2":
+                    yield return ("Looter gold range","Effect_DropGold rolls between st1 (500/level) and fixed st2 (500). Level 1 always drops 500 gold; Level 2+ drops a random amount between 502 and 500\u00d7level via RngUtils.ZeroOneToRange.",true);
+                    break;
+                case "WintersEmbrace":
+                    yield return ("Frozen duration","Multiplies Frozen status duration via St.frozen dur (mult) before enemy status resistances are applied.",true);
                     break;
             }
         }
@@ -504,7 +522,7 @@ namespace DeathWorkshop
             decimal factor=stat.Display.DisplayFactor(stat);
             string unit=stat.IsRarityRoll || stat.Ability=="god_weight"?"%":stat.Percent?"%":stat.Weight?"weight":stat.Code=="e"?"raw evasion":"";
             var whole=new[]{"reroll","banish","skip","revivals","boon_slot"}.Contains(stat.Ability);
-            if(whole)unit=stat.Name;
+            if(whole)unit=stat.Code=="JadeLlama"?"Attack Slots":stat.Name;
             string label=stat.Special && stat.Parameter=="cha"?"Desired chance":stat.Special && stat.Ability=="heal_self_flat"?"Desired healing":"Desired bonus";
             return new ModifierBonus(label,unit,stat.Special?"This targets one parameter. All resulting effects are shown below.":"",whole,
                 (decimal)stat.Amount*factor/divisor,(decimal)stat.Step*factor/divisor);

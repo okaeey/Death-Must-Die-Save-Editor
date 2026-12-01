@@ -164,8 +164,9 @@ namespace DeathWorkshop
             tips.SetToolTip(remove,"Remove the selected modifier from this draft.");
             FormClosed+=(s,e)=>tips.Dispose();
 
-            var stageNote=UI.Label(isNew?"Choose a destination, then review and apply the item from the main window.":
-                "Your changes go to the review list. Apply them there to update the game save.");
+            var stageNote=UI.Label(isNew?"Choose a destination, then review and save the item from the main window.":
+                "Your changes stay in your draft until you save them in Review & save.");
+            stageNote.UseMnemonic=false;
             stageNote.ForeColor=WorkshopTheme.Secondary;panel.Row(stageNote);
             var footer=UI.Bar();footer.Controls.Add(UI.Button(isNew?"Choose destination":"Save item changes",Accept,true));
             if(item!=null)footer.Controls.Add(UI.Button("Compare with original",CompareWithOriginal));

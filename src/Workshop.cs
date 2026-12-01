@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Drawing;
+using System.Globalization;
 using System.Collections.Generic;
 using System.Windows.Forms;
 using Newtonsoft.Json.Linq;
@@ -13,12 +14,13 @@ namespace DeathWorkshop
         readonly string work;
         string game,saves,preferred;
         bool configured;
-        internal const string Release="1.0.1";
+        internal const string Release="1.0.2";
         Storage store;
         Catalog db;
         SaveDocument doc;
         string profile;
         readonly Label session=UI.Label("Experimental values on");
+        readonly Label profileSummary=UI.Label("");
         bool refreshing;
         readonly ComboBox profiles=UI.Choose(142),equipment=UI.Choose(125);
         readonly ListBox locations=new ListBox{Dock=DockStyle.Fill,IntegralHeight=false,HorizontalScrollbar=true};
@@ -40,13 +42,41 @@ namespace DeathWorkshop
             MinimumSize=new Size(880,540);
             Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             var stack=UI.Stack();Controls.Add(stack);
-            var head=UI.Bar();var title=UI.Label("Death Workshop");title.Font=UI.Title;head.Controls.Add(title);
-            version.Margin=new Padding(10,18,0,0);version.ForeColor=WorkshopTheme.Secondary;head.Controls.Add(version);
-            head.Controls.Add(UI.Label("Profile"));head.Controls.Add(profiles);
-            session.ForeColor=UI.Pine;session.Visible=false;session.Margin=new Padding(10,14,4,2);head.Controls.Add(session);
+            var head=new TableLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Fill,ColumnCount=6,RowCount=1,Margin=Padding.Empty,Padding=new Padding(2,2,2,4)};
+            head.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            for(int i=0;i<5;i++)head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            var title=UI.Label("Death Workshop");title.Font=UI.Title;title.Margin=new Padding(4,0,14,2);title.Anchor=AnchorStyles.Left;
+            version.Margin=new Padding(0,4,18,0);version.ForeColor=WorkshopTheme.Secondary;version.Anchor=AnchorStyles.Left;
+            var profileLabel=UI.Label("Profile");profileLabel.Margin=new Padding(0,4,6,0);profileLabel.ForeColor=WorkshopTheme.Secondary;profileLabel.Anchor=AnchorStyles.Left;
+            profiles.Margin=new Padding(0,3,12,0);profiles.Anchor=AnchorStyles.Left;
+            session.ForeColor=UI.Pine;session.Visible=false;session.Margin=new Padding(4,4,4,0);session.Anchor=AnchorStyles.Left;
+            head.Controls.Add(title,0,0);head.Controls.Add(version,1,0);head.Controls.Add(profileLabel,2,0);head.Controls.Add(profiles,3,0);head.Controls.Add(session,4,0);
             stack.Row(head);
-            var tools=UI.Bar();tools.Controls.AddRange(new Control[]{UI.Button("Generate item…",()=>Editor(true),true),UI.Button("Open preset…",Import),
-                UI.Button("Backups…",Backups),UI.Button("Game and saves",Folders),UI.Button("Help",Help),UI.Button("Diagnostics…",Diagnostics),UI.Button("Reload",()=>{if(Discard())Connect();})});stack.Row(tools);
+            var aboutButton=UI.Button("About",Help);
+            if(!SystemInformation.HighContrast){
+                aboutButton.BackColor=UI.Paper;
+                aboutButton.ForeColor=WorkshopTheme.Secondary;
+                aboutButton.FlatAppearance.BorderColor=Color.FromArgb(62,68,78);
+            }
+            Func<Control> divider=()=>new Panel{Width=1,Height=22,BackColor=WorkshopTheme.Edge,Margin=new Padding(6,7,6,4)};
+            var tools=UI.Bar();tools.Controls.AddRange(new Control[]{
+                UI.Button("Generate item…",()=>Editor(true),true),
+                UI.Button("Open preset…",Import),
+                UI.Button("Gold & achievements…",EditProfile),
+                divider(),
+                UI.Button("Game & saves…",Folders),
+                UI.Button("Backups…",Backups),
+                UI.Button("Reload",()=>{if(Discard())Connect();}),
+                divider(),
+                UI.Button("Diagnostics…",Diagnostics),
+                aboutButton
+            });stack.Row(tools);
+            profileSummary.AccessibleName="Profile gold and achievements summary";
+            profileSummary.ForeColor=WorkshopTheme.Secondary;
+            profileSummary.Margin=new Padding(6,2,6,4);
+            profileSummary.Visible=false;
+            stack.Row(profileSummary);
             rail.AutoScroll=false;rail.Padding=new Padding(0,0,4,0);
             rail.Row(UI.Heading("Locations"));rail.Row(locations,true);
             outerSplit.Panel1.Controls.Add(rail);
@@ -77,7 +107,7 @@ namespace DeathWorkshop
             inventory.SelectedIndexChanged+=(s,e)=>ShowPreview();
             var row=UI.Bar();row.Controls.AddRange(new Control[]{UI.Button("Edit item…",()=>Editor(false)),UI.Button("Duplicate / template…",Template),UI.Button("Technical item data…",Inspect),UI.Button("Revert item",()=>{int i=Selected();doc.Revert(Data.Id(LocationSelected.Slots[i]["Id"]));ShowItems();}),UI.Button("Delete…",Delete)});
             stack.Row(row);
-            var commit=UI.Bar();review=UI.Button("Review & apply…",Review,true);commit.Controls.AddRange(new Control[]{review,UI.Button("Discard staged changes",()=>{if(doc!=null && doc.StagedChanges.Count>0 && Discard())Open(profile);})});stack.Row(commit);
+            var commit=UI.Bar();review=UI.Button("Review & save…",Review,true);commit.Controls.AddRange(new Control[]{review,UI.Button("Discard staged changes",()=>{if(doc!=null && doc.HasStagedChanges && Discard())Open(profile);})});stack.Row(commit);
             status.MaximumSize=new Size(1100,0);SizeChanged+=(s,e)=>status.MaximumSize=new Size(Math.Max(400,ClientSize.Width-40),0);stack.Row(status);
             locations.SelectedIndexChanged+=(s,e)=>ShowItems();filter.TextChanged+=(s,e)=>ShowItems();inventory.DoubleClick+=(s,e)=>UI.Guard(()=>Editor(false));
             profiles.SelectedIndexChanged+=(s,e)=>{if(refreshing || !(profiles.SelectedItem is string name) || name==profile)return;
@@ -88,12 +118,34 @@ namespace DeathWorkshop
         string SettingsPath=>Path.Combine(work,"folders.json");
         string Presets=>Path.Combine(work,"Presets");
         Container LocationSelected=>locations.SelectedItem as Container;
-        bool Discard()=>doc==null || doc.StagedChanges.Count==0 || UI.Confirm(this,"Discard all "+doc.StagedChanges.Count+" staged operations?","Discard changes");
+        bool Discard()=>doc==null || !doc.HasStagedChanges || UI.Confirm(this,"Discard all "+doc.TotalStagedOperations+" staged operations?","Discard changes");
         internal void SyncExperimentalBadge(){session.Visible=db!=null && db.AllowExperimental;}
+        void SyncProfileSummary()
+        {
+            if(doc==null || db==null){profileSummary.Text="";profileSummary.Visible=false;return;}
+            string goldText="Gold: "+doc.Gold.ToString("N0",CultureInfo.InvariantCulture)+(doc.GoldChanged?" (staged)":"");
+            int unlocked=doc.UnlockedAchievementCount(db);
+            int achChanged=doc.StagedAchievementCount;
+            string achText="Achievements: "+unlocked+" / "+db.Achievements.Count+(achChanged>0?" ("+achChanged+" changed)":"");
+            profileSummary.Text=goldText+"   \u00B7   "+achText;
+            profileSummary.ForeColor=(doc.GoldChanged || achChanged>0)?UI.Pine:WorkshopTheme.Secondary;
+            profileSummary.Visible=true;
+        }
+        void EditProfile()
+        {
+            Ready();
+            using(var f=new ProfileDialog(db,doc,ConfirmExperimental,SyncExperimentalBadge)){
+                var result=f.ShowDialog(this);
+                SyncExperimentalBadge();
+                if(result!=DialogResult.OK)return;
+                SyncProfileSummary();
+                ShowItems();
+            }
+        }
         void Connect()
         {
             bool keepExperimental=db!=null && db.AllowExperimental;
-            doc=null;db=null;profile=null;refreshing=true;locations.Items.Clear();profiles.Items.Clear();inventory.Items.Clear();preview.Clear();review.Enabled=false;
+            doc=null;db=null;profile=null;refreshing=true;locations.Items.Clear();profiles.Items.Clear();inventory.Items.Clear();preview.Clear();review.Enabled=false;SyncProfileSummary();
             try{
                 store=new Storage(saves,work);db=new Catalog(new Installation(game));db.AllowExperimental=keepExperimental;
                 version.Text=Release+"   |   Death Must Die "+Installation.Product+"   ·   Build "+Installation.Build;
@@ -160,8 +212,8 @@ namespace DeathWorkshop
         }
         void Open(string name)
         {
-            doc=null;profile=name;locations.Items.Clear();inventory.Items.Clear();preview.Clear();review.Enabled=false;
-            try{doc=SaveDocument.Open(store.Slot(name));db?.LocalizeContainers(doc);UI.Items(locations,doc.Containers.Cast<object>().ToArray(),doc.Containers.FirstOrDefault());UpdateLocationsWidth();ShowItems();}
+            doc=null;profile=name;locations.Items.Clear();inventory.Items.Clear();preview.Clear();review.Enabled=false;SyncProfileSummary();
+            try{doc=SaveDocument.Open(store.Slot(name));db?.LocalizeContainers(doc);UI.Items(locations,doc.Containers.Cast<object>().ToArray(),doc.Containers.FirstOrDefault());UpdateLocationsWidth();SyncProfileSummary();ShowItems();}
             catch(Exception e){status.Text="Slot unavailable. "+UI.Message(e);}
         }
         void ShowItems()
@@ -186,9 +238,10 @@ namespace DeathWorkshop
                     r.ToolTipText=name+" · "+typeText+" · "+rarityText+" · Tier "+tierText+" · Equip: "+equipSummary;
                     inventory.Items.Add(r);
                 }
-                status.Text=c.Label+"   ·   "+(c.Slots.Count-c.Free)+" / "+c.Slots.Count+" occupied   ·   "+doc.StagedChanges.Count+" staged operation(s)";
+                status.Text=c.Label+"   ·   "+(c.Slots.Count-c.Free)+" / "+c.Slots.Count+" occupied   ·   "+doc.TotalStagedOperations+" staged operation(s)";
                 if(c.Writable && c.Free==0)status.Text+="   ·   Full. Choose a stash page when inserting.";
-                review.Enabled=doc.StagedChanges.Count>0;
+                review.Enabled=doc.HasStagedChanges;
+                SyncProfileSummary();
                 if(inventory.Items.Count>0)(inventory.Items.Cast<ListViewItem>().FirstOrDefault(i=>(int)i.Tag==oldSlot)??inventory.Items[0]).Selected=true;
                 ShowPreview();
                 if(inventory.Items.Count==0 && filter.TextLength>0)preview.Text="No matching items. Try another search or clear the filter.";
@@ -204,8 +257,12 @@ namespace DeathWorkshop
         {
             var lines=new List<string>{"Death Workshop "+Release,"Supported product "+Installation.Product+" • Steam "+Installation.Build+" • schema 10",
                 "Game: "+game,"Saves: "+saves,"Workshop data: "+work,"","Active slot: "+(profile??"none"),"Status: "+status.Text};
-            if(db!=null){lines.Add("Catalog: "+db.Bases.Count+" item definitions, "+db.Stats.Count+" affixes");}
-            if(doc!=null){lines.Add("Current slot bytes: "+doc.Original.Length+" • SHA-256 "+doc.Fingerprint);lines.Add("Player repository: "+doc.Entries.Count+" items, "+doc.Containers.Count+" nonempty-size containers");}
+            if(db!=null){lines.Add("Catalog: "+db.Bases.Count+" item definitions, "+db.Stats.Count+" affixes, "+db.Achievements.Count+" achievements");}
+            if(doc!=null){
+                lines.Add("Current slot bytes: "+doc.Original.Length+" • SHA-256 "+doc.Fingerprint);
+                lines.Add("Player repository: "+doc.Entries.Count+" items, "+doc.Containers.Count+" nonempty-size containers");
+                if(db!=null)lines.Add("Profile: Gold "+doc.Gold.ToString("N0",CultureInfo.InvariantCulture)+" • Achievements "+doc.UnlockedAchievementCount(db)+" / "+db.Achievements.Count);
+            }
             lines.Add("");foreach(var expected in Installation.Fingerprints){
                 string path=Path.Combine(game,"Death Must Die_Data",expected.Key);lines.Add(expected.Key+"   "+(File.Exists(path)?Data.FileHash(path):"missing"));
             }
@@ -265,7 +322,7 @@ namespace DeathWorkshop
         {
             var targets=doc.Containers.Where(x=>x.Writable && x.Free>0).ToArray();Data.Require(targets.Length>0,"All backpack and stash slots are full.");
             using(var f=new Form()){
-                UI.Style(f,"Insert "+db.Name(item),610,260);var s=UI.Stack();f.Controls.Add(s);s.Row(UI.Heading("Choose where to put the item"));s.Row(UI.Label("Changes go to your draft for "+profile+". Review and apply from the inventory screen to save them."));
+                UI.Style(f,"Insert "+db.Name(item),610,260);var s=UI.Stack();f.Controls.Add(s);s.Row(UI.Heading("Choose where to put the item"));var destNote=UI.Label("Changes go to your draft for "+profile+". Open Review & save from the main window to write them.");destNote.UseMnemonic=false;s.Row(destNote);
                 var choose=UI.Choose(420);UI.Items(choose,targets.Cast<object>().ToArray(),LocationSelected);s.Row(choose);
                 var count=new NumericUpDown{Minimum=1,Maximum=((Container)choose.SelectedItem).Free,Value=1,Width=80};
                 choose.SelectedIndexChanged+=(a,b)=>{count.Maximum=((Container)choose.SelectedItem).Free;};
@@ -331,7 +388,7 @@ namespace DeathWorkshop
         }
         void Help()
         {
-            UI.View(this,"About Death Workshop","Death Workshop "+Release+"\r\nUnofficial community tool for Death Must Die "+Installation.Product+".\r\n\r\nGenerate an item, choose a base and add modifiers. Choose a destination with free space and review the changes before applying. To edit an existing item, select its location and double-click it.\r\n\r\nAn affix is one saved modifier. A named effect can contribute several abilities. Base modifiers and class restrictions come from the template. The game chooses naming prefixes and suffixes. True uniques use fixed templates.\r\n\r\nUse the inline Desired bonus field to specify an item contribution. Other equipment, talents and temporary effects change character totals. Advanced settings show definition budgets. A definition budget alone does not establish normal drop eligibility. Experimental levels require confirmation.\r\n\r\nBackups lets you recover one slot from a verified snapshot. Close the game and wait for Steam Cloud before changing progress. All operations run locally.");
+            UI.View(this,"About Death Workshop","Death Workshop "+Release+"\r\nUnofficial community tool for Death Must Die "+Installation.Product+".\r\n\r\nGenerate or edit items, or open Gold & achievements to adjust profile gold and local achievement progress. Choose a destination with free space for new items, then open Review & save to inspect your staged changes before writing to disk.\r\n\r\nAn affix is one saved modifier. A named effect can contribute several abilities. Base modifiers and class restrictions come from the template. The game chooses naming prefixes and suffixes. True uniques use fixed templates.\r\n\r\nUse the inline Desired bonus field to specify an item contribution. Other equipment, talents and temporary effects change character totals. Advanced settings show definition budgets. A definition budget alone does not establish normal drop eligibility. Experimental limits require session confirmation.\r\n\r\nBackups lets you recover one slot from a verified snapshot. Close the game and wait for Steam Cloud before changing progress. All operations run locally.");
         }
         void Backups()
         {

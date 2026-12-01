@@ -1,6 +1,6 @@
 param([string]$Output,[string]$JsonAssembly)
 $ErrorActionPreference='Stop'
-$root=$PSScriptRoot
+$root=Split-Path -Parent $PSScriptRoot
 if(!$Output){$Output=Join-Path $root 'out'}
 [void](New-Item -ItemType Directory -Force -Path $Output)
 $Output=(Resolve-Path -LiteralPath $Output).Path
