@@ -72,13 +72,13 @@ namespace DeathWorkshop
             Operations=document.StagedChanges.ToArray();
             Gold=document.StagedGold;
             Achievements=document.StagedAchievements.ToArray();
-            Data.Require(TotalOperations>0,"There are no staged changes.");
+            Data.Require(TotalOperations>0,"There are no unsaved changes.");
             Bytes=document.Encode();
         }
         internal void Verify(SaveDocument document,string profile)
         {
             Data.Require(ReferenceEquals(Document,document)&&Profile==profile&&Bytes.SequenceEqual(document.Encode()),
-                "The staged changes or active profile changed. Review them again before applying.");
+                "The pending changes or active profile changed. Review them again before saving.");
         }
     }
 

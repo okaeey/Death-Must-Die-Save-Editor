@@ -27,6 +27,7 @@ namespace DeathWorkshop
         internal bool WordingUnverified;
         internal string RecoveredDescription, RecoveredKind;
         internal bool NoAttachedAbility;
+        internal bool IsDuplicateEntry;
         string hieroglyphCharge;
         bool fixedMasterOffer;
         internal string HieroglyphCharge=>hieroglyphCharge;
@@ -101,10 +102,12 @@ namespace DeathWorkshop
                 Source="Effect identified from the installed game handler. The original English description is incomplete.";
             }
             NoAttachedAbility=string.IsNullOrEmpty(st.Ability) && Parts.Count==0;
+            IsDuplicateEntry=st.Code=="msrarm-" || st.Code=="msp" || st.Code=="TheEagler";
             Recover(st);
             if(st.Simple && st.Step<0)st.Name+=" (reduction)";
             PolishNames(st);
             Search=string.Join(" ",new[]{st.Name,legacy,st.Code,Prefix,Suffix,NoAttachedAbility?null:Text,RecoveredDescription,st.Group,st.Policy.Family,
+                IsDuplicateEntry?"duplicate legacy":"",
                 st.Code=="h"?"maximum health hit points life":st.Code=="e"?"dodge avoidance":"",
                 st.Code=="TheCode"?"enemy life health reduction":st.Code=="LeatherBelt1"?"attack damage":st.Code=="LeatherBelt2"?"maximum life health":"",
                 st.Code=="msrarm"||st.Code=="msrarm-"?"mythic master upgrade rarity":st.Code=="CrescentAmulet"?"dash sickle":"",
@@ -118,7 +121,7 @@ namespace DeathWorkshop
                 case "Sloth2": st.Name="Sloth: No Skill Slots";break;
                 case "Sloth3": st.Name="Sloth: Stacking Damage";break;
                 case "msrarm": st.Name="Blessing Upgrades to Master";break;
-                case "msrarm-": st.Name="Blessing Upgrades to Master (duplicate · msrarm-)";break;
+                case "msrarm-": st.Name="Blessing Upgrades to Master (duplicate)";break;
                 case "thr%_e": st.Name="Shorter Enemy Barriers";break;
                 case "-thr%_e": st.Name="Shorter Enemy Barriers (major)";break;
                 case "thr%_e-": st.Name="Longer Enemy Barriers (penalty)";break;
@@ -127,7 +130,7 @@ namespace DeathWorkshop
                 case "cnt": st.Name="Projectiles Count (all skills)";break;
                 case "sv%": st.Name="Skill Projectile Velocity";break;
                 case "dsum%": st.Name="Summon Damage (unique · 1.4%/lvl)";break;
-                case "msp": st.Name="Movement Speed (legacy · msp)";break;
+                case "msp": st.Name="Movement Speed (legacy)";break;
                 case "dchg": st.Name="Dash Charges & Recharge Speed";break;
                 case "dchg-": st.Name="Dash Charges & Recharge Speed (inverted)";break;
                 case "drng%": st.Name="Dash Distance";break;
@@ -351,92 +354,95 @@ namespace DeathWorkshop
                     yield return ("Dark Revenge","Checks when an enemy starts an attack. Chance and damage shown here are the ability's inputs before run modifiers.",true);
                     break;
                 case "TheCode":
-                    yield return ("The Code","Lowers enemy maximum Life via Ability_MonsterStatMultiplier (without resistance scaling). Original in-game joke text: "+Text,false);
+                    yield return ("The Code","Lowers enemy maximum Life directly (unaffected by enemy resistance). Original in-game joke text: "+Text,false);
                     break;
                 case "msrarm":
-                    yield return ("Master blessing upgrades","Unlocks Master-rarity blessing upgrades during a run (Ability_UnlockMythicUpgrades). Extra levels do not change this toggle.",false);
+                    yield return ("Master blessing upgrades","Unlocks Master-rarity blessing upgrades during a run. Extra levels do not change this toggle.",false);
                     break;
                 case "msrarm-":
-                    yield return ("Duplicate toggle (msrarm-)","Identical in gameplay to msrarm: both call Ability_UnlockMythicUpgrades (VoteCanUpgradeRarityToMythic) with no parameters, despite the trailing '-' code.",false);
+                    yield return ("Duplicate entry","This is a duplicate entry in the game's data table that works identically to Blessing Upgrades to Master. Extra levels do not change this toggle.",false);
+                    break;
+                case "TheEagler":
+                    yield return ("Duplicate entry","Duplicate entry in the game's data table \u2014 identical in gameplay to The Anqa.",true);
                     break;
                 case "thr%_e":
                 case "thr%_e-":
                 case "-thr%_e":
-                    yield return ("Enemy Barrier length","Modifies enemies' posture/Barrier threshold (HitStunDmgThreshold), scaled per enemy by (1 - LoseLifeResistance). Negative values shorten enemy Barriers so they stagger sooner; positive values make Barriers longer.",false);
+                    yield return ("Enemy Barrier length","Adjusts how much damage it takes to break an enemy's posture/Barrier (scaled by each enemy's resistance). Negative values shorten enemy Barriers so they stagger sooner; positive values make Barriers longer.",false);
                     break;
                 case "LeatherBelt1":
-                    yield return ("Strength (Attack Damage)","Real combat stat: each +1 Strength adds +1% Attack Damage (P.Weapon PowerPercent mult). Authored on the Leather Belt unique.",false);
+                    yield return ("Strength (Attack Damage)","Real combat stat: each +1 Strength adds +1% Attack Damage. Originally from the Leather Belt unique.",false);
                     break;
                 case "LeatherBelt2":
-                    yield return ("Stamina (Maximum Life)","Real combat stat: each +1 Stamina adds +10 Maximum Life (P Health base). Authored on the Leather Belt unique.",false);
+                    yield return ("Stamina (Maximum Life)","Real combat stat: each +1 Stamina adds +10 Maximum Life. Originally from the Leather Belt unique.",false);
                     break;
                 case "Sloth1":
-                    yield return ("Sloth: No Shard Pull","Reduces Pull Area by -9,999 and immediately strips the ss_collect (shrine) and stone_collecting (magnet stone) shard-collection buffs whenever gained.",true);
+                    yield return ("Sloth: No Shard Pull","Reduces Pull Area by -9,999 and immediately removes shard-magnet buffs from shrines and magnet stones whenever you pick them up.",true);
                     break;
                 case "Pathfinder-":
-                    yield return ("Pathfinder","Applies four native effects: -999 Rerolls, -999 Banishes, -999 Alterations (Ability_FudgeStat), and -100 Fates offer weight (Ability_GodWeight).",true);
+                    yield return ("Pathfinder","Applies four penalties at once: -999 Rerolls, -999 Banishes, -999 Alterations, and -100% Fates offer weight.",true);
                     break;
                 case "sv%":
                     yield return ("Skill Projectile Velocity","Scales projectile velocity for Dash, Strike, Cast, and Power skills (excludes primary Weapon Attacks and Summons).",false);
                     break;
                 case "drng%":
                 case "drng%-":
-                    yield return ("Dash Distance & Speed","Adjusts both Dash Distance (P.Dash dis) and Dash animation speed (P.Dash spd at half the opposite rate) so dash pacing scales with distance.",false);
+                    yield return ("Dash Distance & Speed","Adjusts both Dash Distance and Dash animation speed (at half the opposite rate) so dash pacing scales with distance.",false);
                     break;
                 case "v%":
                 case "v%-":
-                    yield return ("Velocity & Interval Speed","Scales both global Projectile Velocity (vlc) and Interval Speed (ispd, 40% as strong), making interval-based damage and heal effects tick faster (or slower when negative).",false);
+                    yield return ("Velocity & Interval Speed","Scales both Projectile Velocity and Tick Interval Speed (at 40% strength), making periodic damage and healing effects tick faster (or slower when negative).",false);
                     break;
                 case "CrystalBall":
-                    yield return ("Location rarity weights","Applies two Ability_MapObjectWeightModifier effects: power=1 (+10% per level) and power=2 (+3% per level).",true);
+                    yield return ("Location rarity weights","Increases the chance to find rarer map locations: +10% per level for Tier 1 locations and +3% per level for Tier 2 locations.",true);
                     break;
                 case "PowerPlayer":
                     yield return ("Conversion breakdown","Damage converts from both Attack and Strike at 90%. Critical Chance, Attack Speed (to Power Cooldown Speed), Count, and Area convert from Attack only at 100%.",true);
                     break;
                 case "SnowswatchCandyCane":
-                    yield return ("Cosmetic weapon tint","Also applies the Serenity weapon color tint while equipped (Ability_SetWeaponColorVariant).",true);
+                    yield return ("Cosmetic weapon tint","Also applies the Serenity cosmetic weapon color tint while equipped.",true);
                     break;
                 case "SnowswatchSnowman":
-                    yield return ("Snowman mechanics","Grants +98% Damage Reduction (not Armor) on a 30 sec cooldown while self-Freeze runs on a separate fixed 60 sec cooldown for 6 sec. Levels 1\u201312 (up to 30 sec) stay non-overlapping; Level 13+ can overlap to 196% DR and invert hits into healing.",true);
+                    yield return ("Snowman mechanics","Grants +98% Damage Reduction (not Armor) on a 30 sec cooldown while self-Freeze runs on a separate fixed 60 sec cooldown for 6 sec. Levels 1\u201312 (up to 30 sec duration) stay non-overlapping; Level 13+ can overlap to 196% DR and turn incoming hits into healing.",true);
                     break;
                 case "TheCaterpillar":
-                    yield return ("Cocoon mechanics","In build 21650210, the -300% Movement Speed penalty omits the 8-hit counter (triggers on the first hit, 20 sec cooldown) and no attack-disable ability is attached.",true);
+                    yield return ("Cocoon mechanics","In this game version (0.8.8a), the -300% Movement Speed penalty omits the 8-hit counter (it triggers on the first hit with a 20 sec cooldown), and your primary Attack is not actually disabled.",true);
                     break;
                 case "CrescentAmulet":
-                    yield return ("Trigger discrepancy","In build 21650210, Crescent's ability uses trigger=nth_dash instead of an attack-hit trigger, so Sickles fire when dashing.",true);
+                    yield return ("Trigger discrepancy","In this game version (0.8.8a), Sickles actually fire when you dash rather than on attack hits.",true);
                     break;
                 case "TheTomes":
-                    yield return ("The Tomes","Summons orbiting Tomes via Ability_RockCurtain that circle you, damage enemies on contact, and respawn after a 1 sec cooldown.",true);
+                    yield return ("The Tomes","Summons orbiting Tomes that circle you, damage enemies on contact, and respawn after a 1 sec cooldown.",true);
                     break;
                 case "TrojanHorse":
-                    yield return ("Trojan","Original dev-note localization: "+Text,true);
+                    yield return ("Trojan","Original in-game description text: "+Text,true);
                     break;
                 case "BloodReign":
-                    yield return ("Rain of Blood mechanics","In build 21650210, this effect triggers on Strike activations (10% chance, 1 sec cooldown) and heals flat Life (val) rather than a percentage of damage dealt (per is 0).",true);
+                    yield return ("Rain of Blood mechanics","In this game version (0.8.8a), this effect triggers on Strike activations (10% chance, 1 sec cooldown) and heals flat Life rather than a percentage of damage dealt.",true);
                     break;
                 case "TheBlindWood":
-                    yield return ("Permanent stacks","Applies permanent stackable TheBlindWood debuffs (stack cap raised by +9,999).",true);
+                    yield return ("Permanent stacks","Applies permanent stacks to enemies (stack limit increased by +9,999).",true);
                     break;
                 case "SoftTowel":
-                    yield return ("Not attacking delay","Activates after 0.2 sec without attacking (o_not_attacking).",true);
+                    yield return ("Not attacking delay","Activates after 0.2 sec without attacking.",true);
                     break;
                 case "Bro":
-                    yield return ("Bro (Master Offers)","Adds flat percentage points (+2% per level per equipped Common item) directly to Probability_Master \u2014 the same additive pool as Master Offers (msm%/215). Master rolls saturate cleanly at 100%; excess points only offset penalties.",true);
+                    yield return ("Bro (Master Offers)","Adds flat percentage points (+2% per level for each equipped Common item) directly to your Master Offers chance. Master rolls saturate cleanly at 100%; extra points above 100% only offset penalties.",true);
                     break;
                 case "AmuletOfThePariah":
-                    yield return ("Damage reduction cliff","Adds flat Damage Reduction (%red) directly before Armor DR is added, and DamageEx.WithDamageReduction multiplies damage by (1 - total DR) without clamping. Above 100% total DR (including Armor), incoming hits invert into healing.",true);
+                    yield return ("Damage reduction cliff","Adds flat Damage Reduction that stacks additively with Armor reduction. The game does not cap total Damage Reduction at 100%, so pushing total reduction (including Armor) above 100% turns incoming hits into healing.",true);
                     break;
                 case "Sandsword":
-                    yield return ("Build 21650210 discrepancy","Ability_GlobalDamagePerSec deals flat EffectValue (val) damage per second, but Sandsword's table row populates per instead of val (leaving val = 0). In build 21650210, this effect deals 0 damage despite its tooltip readout.",true);
+                    yield return ("Game version note","In this game version (0.8.8a), this effect deals 0 damage despite its tooltip readout due to a game data mismatch.",true);
                     break;
                 case "TheForgiver":
-                    yield return ("Build 21650210 scaling","Effect_ApplyStatus applies the permanent TheForgiver debuff with fixed +60% incoming damage from the Statuses table. Higher levels scale the tooltip's st1 readout without changing the applied debuff's +60% bonus.",true);
+                    yield return ("Game version scaling","In this game version (0.8.8a), the applied debuff always adds a fixed +60% incoming damage. Higher levels change the tooltip number without increasing the actual +60% bonus.",true);
                     break;
                 case "sop2":
-                    yield return ("Looter gold range","Effect_DropGold rolls between st1 (500/level) and fixed st2 (500). Level 1 always drops 500 gold; Level 2+ drops a random amount between 502 and 500\u00d7level via RngUtils.ZeroOneToRange.",true);
+                    yield return ("Looter gold range","Level 1 always drops 500 gold. Level 2 and above drop a random amount between 502 and 500\u00d7level gold.",true);
                     break;
                 case "WintersEmbrace":
-                    yield return ("Frozen duration","Multiplies Frozen status duration via St.frozen dur (mult) before enemy status resistances are applied.",true);
+                    yield return ("Frozen duration","Multiplies how long enemies stay Frozen before enemy status resistances are applied.",true);
                     break;
             }
         }
@@ -522,7 +528,10 @@ namespace DeathWorkshop
             decimal factor=stat.Display.DisplayFactor(stat);
             string unit=stat.IsRarityRoll || stat.Ability=="god_weight"?"%":stat.Percent?"%":stat.Weight?"weight":stat.Code=="e"?"raw evasion":"";
             var whole=new[]{"reroll","banish","skip","revivals","boon_slot"}.Contains(stat.Ability);
-            if(whole)unit=stat.Code=="JadeLlama"?"Attack Slots":stat.Name;
+            if(whole){
+                unit=stat.Code=="JadeLlama"?"Attack Slots":stat.Name;
+                if(unit.EndsWith(" (reduction)",StringComparison.Ordinal))unit=unit.Substring(0,unit.Length-" (reduction)".Length);
+            }
             string label=stat.Special && stat.Parameter=="cha"?"Desired chance":stat.Special && stat.Ability=="heal_self_flat"?"Desired healing":"Desired bonus";
             return new ModifierBonus(label,unit,stat.Special?"This targets one parameter. All resulting effects are shown below.":"",whole,
                 (decimal)stat.Amount*factor/divisor,(decimal)stat.Step*factor/divisor);
@@ -548,9 +557,13 @@ namespace DeathWorkshop
             if(Math.Abs(ideal-nearestInt)<=0.000000000001m)ideal=nearestInt;
             if(!Whole && maximum>=1){
                 decimal eps=Precision>=3?0.0005m:0.005m;
-                decimal maxAmount=Amount(maximum);
-                if(requested==decimal.Round(maxAmount,Precision,MidpointRounding.AwayFromZero) && Math.Abs(requested-maxAmount)<=eps)
-                    ideal=maximum;
+                if(requested==decimal.Round(start,Precision,MidpointRounding.AwayFromZero) && Math.Abs(requested-start)<=eps)
+                    ideal=1m;
+                else{
+                    decimal maxAmount=Amount(maximum);
+                    if(requested==decimal.Round(maxAmount,Precision,MidpointRounding.AwayFromZero) && Math.Abs(requested-maxAmount)<=eps)
+                        ideal=maximum;
+                }
             }
             Data.Require(ideal>=0.5m && ideal<=(decimal)maximum+0.5m,
                 "That bonus is outside the active editor range. See the limits below.");

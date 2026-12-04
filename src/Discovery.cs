@@ -42,18 +42,37 @@ namespace DeathWorkshop
             foreach(Match m in Regex.Matches(data,@"""([^""\\]+)""\s+""((?:\\.|[^""\\])*)"""))
                 yield return new KeyValuePair<string,string>(m.Groups[1].Value,m.Groups[2].Value.Replace(@"\\",@"\").Replace("\\\"","\""));
         }
+        static bool IsValidRootedPath(string value)
+        {
+            if(string.IsNullOrWhiteSpace(value) || value.IndexOfAny(Path.GetInvalidPathChars())>=0)return false;
+            try{return Path.IsPathRooted(value);}
+            catch(ArgumentException){return false;}
+            catch(NotSupportedException){return false;}
+            catch(PathTooLongException){return false;}
+        }
         internal static IEnumerable<string> Games(IEnumerable<string> roots=null)
         {
             var found=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach(var root in (roots??SteamRoots()).Distinct(StringComparer.OrdinalIgnoreCase)){
-                var libraries=Pairs(Path.Combine(root,@"steamapps\libraryfolders.vdf"))
-                    .Where(x=>x.Key=="path"||x.Key.All(char.IsDigit)).Select(x=>x.Value).Where(Path.IsPathRooted);
+            foreach(var root in (roots??SteamRoots()).Where(IsValidRootedPath).Distinct(StringComparer.OrdinalIgnoreCase)){
+                string[] libraries;
+                try{
+                    libraries=Pairs(Path.Combine(root,@"steamapps\libraryfolders.vdf"))
+                        .Where(x=>x.Key=="path"||x.Key.All(char.IsDigit)).Select(x=>x.Value).Where(IsValidRootedPath).ToArray();
+                }catch(Exception e) when(e is ArgumentException || e is NotSupportedException || e is PathTooLongException || e is IOException || e is UnauthorizedAccessException){
+                    libraries=Array.Empty<string>();
+                }
                 foreach(var library in new[]{root}.Concat(libraries)){
-                    var apps=Path.Combine(library,"steamapps");
-                    string name=Pairs(Path.Combine(apps,"appmanifest_2334730.acf")).FirstOrDefault(x=>x.Key=="installdir").Value??"Death Must Die";
-                    if(name=="."||name==".."||name.IndexOfAny(Path.GetInvalidFileNameChars())>=0)continue;
-                    var path=Path.GetFullPath(Path.Combine(apps,"common",name));
-                    if(File.Exists(Path.Combine(path,"Death Must Die.exe")) && Directory.Exists(Path.Combine(path,"Death Must Die_Data")) && found.Add(path))yield return path;
+                    string resolved=null;
+                    try{
+                        var apps=Path.Combine(library,"steamapps");
+                        string name=Pairs(Path.Combine(apps,"appmanifest_2334730.acf")).FirstOrDefault(x=>x.Key=="installdir").Value??"Death Must Die";
+                        if(name=="."||name==".."||name.IndexOfAny(Path.GetInvalidFileNameChars())>=0)continue;
+                        var path=Path.GetFullPath(Path.Combine(apps,"common",name));
+                        if(File.Exists(Path.Combine(path,"Death Must Die.exe")) && Directory.Exists(Path.Combine(path,"Death Must Die_Data")))resolved=path;
+                    }catch(Exception e) when(e is ArgumentException || e is NotSupportedException || e is PathTooLongException || e is IOException || e is UnauthorizedAccessException){
+                        continue;
+                    }
+                    if(resolved!=null && found.Add(resolved))yield return resolved;
                 }
             }
         }

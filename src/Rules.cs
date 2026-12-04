@@ -42,7 +42,7 @@ namespace DeathWorkshop
                 }
                 Data.Require(n>=1,"Use one or more whole affix levels. Remove the affix for zero. Penalties use their own signed effect definitions.");
                 extendedFrequency|=s.Policy.Family=="Action frequency" && n>Math.Max(1,s.Peak(tier));
-                extraHits|=s.Policy.Family=="Entity or hit count" && s.Step>0;
+                extraHits|=s.Policy.Family=="Entity or hit count" && (s.Step>0 || s.ScaleStep>0);
                 long points=(long)n*s.Cost[tier];
                 value+=points;
                 gold+=(float)points*(float)s.Gold;

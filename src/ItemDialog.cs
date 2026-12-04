@@ -14,12 +14,14 @@ namespace DeathWorkshop
     {
         readonly Catalog db;
         readonly JObject original;
-        readonly bool create;
+        bool create;
         readonly Func<IWin32Window,bool> confirmExperimental;
         readonly Action experimentalChanged;
+        internal Func<IWin32Window,string,string,bool> ConfirmPrompt=UI.Confirm;
+        internal bool ConvertedToNewCopy{get;private set;}
         internal JObject Result;
         JObject openingDraft;
-        readonly ComboBox bases=UI.Choose(350),rarity=UI.Choose(115),tier=UI.Choose(70);
+        readonly ComboBox bases=UI.Choose(440),rarity=UI.Choose(115),tier=UI.Choose(70);
         readonly ListBox stats=new WorkshopListBox{IntegralHeight=false,DrawMode=DrawMode.OwnerDrawFixed,FormattingEnabled=true};
         readonly ComboBox inputMode=UI.Choose(187);
         enum EntryMode { Bonus, DodgeTarget, StoredLevel }
@@ -31,12 +33,14 @@ namespace DeathWorkshop
         readonly CheckBox alternate=new WorkshopCheckBox{Text="Round up to reach target",AutoSize=true,Margin=new Padding(4,3,2,2)};
         readonly CheckBox enhanced=new WorkshopCheckBox{Text="Enhanced",AutoSize=true,Margin=new Padding(4,3,2,2)};
         readonly CheckBox experimental=new WorkshopCheckBox{Text="Allow experimental values",AutoSize=true,Margin=new Padding(4,3,2,2)};
-        readonly CheckBox hideAdded=new WorkshopCheckBox{Text="Hide already added",AutoSize=true,Margin=new Padding(8,7,4,2)};
-        readonly CheckBox hideNoEffect=new WorkshopCheckBox{Text="Hide no-effect",AutoSize=true,Margin=new Padding(8,7,4,2)};
+        readonly CheckBox hideAdded=new WorkshopCheckBox{Text="Hide already added",AutoSize=true,Margin=new Padding(4,3,4,2)};
+        readonly CheckBox hideNoEffect=new WorkshopCheckBox{Text="Hide no-effect & duplicates",Checked=true,AutoSize=true,Margin=new Padding(8,3,4,2)};
         readonly TableLayoutPanel advancedBar=new TableLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Fill,ColumnCount=1,Margin=new Padding(4,2,4,4),Padding=new Padding(0,0,2,2)};
         readonly FlowLayoutPanel modeRow,alternateRow,enhancedRow,experimentalRow;
         readonly Label valueLabel=UI.Label("Desired bonus"), unitLabel=UI.Label("");
         readonly Label lockNotice=UI.Label("Already on this item \u2014 click 'Edit this modifier' below to modify it.");
+        readonly Label head, stageNote, fixedBanner;
+        readonly TableLayoutPanel fixedBannerBox;
         int? inputAnchor;
         bool editingExisting;
         Stat catalogSelection;
@@ -47,7 +51,7 @@ namespace DeathWorkshop
         Stat SelectedStat=>editingExisting?DraftStat:stats.SelectedItem as Stat;
         readonly Label operationHeading=UI.Heading("Add modifier");
         int CurrentTier=>(int)Result["TierIndex"];
-        readonly ComboBox category=UI.Choose(141);
+        readonly ComboBox category=UI.Choose(165);
         readonly ComboBox slotFilter=UI.Choose(115);
         readonly Label info=UI.Label("");
         readonly ItemView hint=new ItemView("Selected modifier preview"),itemPreview=new ItemView("Complete item preview");
@@ -55,9 +59,9 @@ namespace DeathWorkshop
         readonly AdaptiveEditor editor;
         readonly ToolTip tips=new ToolTip();
         readonly WorkshopTable rows=UI.Table(("Modifier",220),("Levels",58),("Contribution",230),("Flag",49));
-        readonly FlowLayoutPanel editBar=UI.Bar(),searchBar=UI.Bar();
+        readonly FlowLayoutPanel editBar=UI.Bar(),searchBar=UI.Bar(),filterFlagsBar=UI.Bar();
         readonly string presetFolder,saveFolder;
-        Button convert,add,remove,restoreLevel,details;
+        Button convert,add,remove,restoreLevel,details,acceptButton,resetButton,createCopyButton,compareButton,cancelButton,clearBaseButton;
         Stat activeStat;
         const string RoundUpHelp="Modifiers scale in whole stored levels. When unchecked, your input picks the nearest valid level. When checked, it always rounds up to the smallest level that meets or exceeds your target (for example, typing 100% picks 100.27% instead of 99.73%).";
         const string EnhancementHelp="Allows the game tooltip to highlight eligible base modifiers on ordinary items. Armor, weapon damage and special effects use separate display rules. Unique tooltips use their own budget rule. Changing this flag leaves the modifier's stats, levels, value points and sale price unchanged.";
@@ -66,12 +70,56 @@ namespace DeathWorkshop
         JArray Affixes=>(JArray)Result["Affixes"];
         int Index=>rows.SelectedIndices.Count==1?rows.SelectedIndices[0]:-1;
         bool IsFixed=>Result!=null && (bool)Result["IsUnique"];
+        bool IsDraftDirty=>Result!=null && openingDraft!=null && !IsFixed && (pendingStat || !JToken.DeepEquals(Result,openingDraft));
         BaseItem Base=>db.Bases[(string)Result["SubtypeCode"]];
         internal static bool IsDebuff(Stat stat)=>stat!=null && (
             (stat.Simple && stat.Step<0 && stat.Code!="enemhp%-") ||
             stat.Code=="enemhp%" || stat.Code=="thr%_e-" || stat.Code=="drng%-" || stat.Code=="v%-" ||
             stat.Code=="hod-" || stat.Code=="hok-" || stat.Code=="ls-" || stat.Code=="TrojanHorse");
-        static string StatLabel(Stat stat)=>stat.Code=="e"?"Evasion":stat.Name;
+        static string StatLabel(Stat stat)=>stat.Code=="e"?"Evasion":stat.Code=="msrarm-"?"Blessing Upgrades to Master":stat.Name;
+        static string FamilyLabel(string family)
+        {
+            switch(family){
+                case "Action frequency": return "Attack & Cast Speed";
+                case "Entity or hit count": return "Projectiles & Hit Count";
+                case "Raw evasion":
+                case "Evasion scaling": return "Evasion";
+                case "Fixed parameters":
+                case "Compound or fixed": return "Fixed Effects";
+                case "Special damage": return "Special Damage";
+                case "Summon stats":
+                case "Summon cap": return "Summons";
+                case "World weight": return "Map & Location Rarity";
+                case "Movement": return "Movement & Dash";
+                case "Damage reduction": return "Damage Reduction";
+                case "On-event chance": return "Trigger Chance";
+                case "Fire trails": return "Elemental & Trails";
+                case "Boon slots": return "Skill Slots";
+                case "Dash charges": return "Dash Charges";
+                case "Rarity roll": return "Blessing Rarity";
+                case "Conditional damage": return "Conditional Damage";
+                case "God limit":
+                case "God draw weight": return "God Offers & Limits";
+                case "Geometry": return "Area, Range & Pull";
+                case "Monster curse": return "Enemy Modifiers";
+                case "Healing":
+                case "Triggered healing": return "Healing & Regen";
+                case "Critical modifier": return "Critical Hits";
+                case "Status resistance":
+                case "Status application": return "Status Effects & Resistance";
+                case "Stat transfer": return "Stat Conversions";
+                case "Resource reward": return "Gold & Drops";
+                case "Health": return "Health & Life";
+                case "Offer charges": return "Rerolls, Banishes & Alterations";
+                case "Unique drop input":
+                case "Loot rarity modifier": return "Loot & Item Drops";
+                case "Selection weight": return "Offer & Selection Weights";
+                case "Reduction": return "Stat Reductions";
+                case "Scripted ability": return "Scripted Effects";
+                case "Unresolved consumer": return "Other Modifiers";
+                default: return family;
+            }
+        }
         static FlowLayoutPanel OptionRow(Padding margin,params Control[] controls)
         {
             var row=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,FlowDirection=FlowDirection.LeftToRight,Margin=margin,Padding=Padding.Empty};
@@ -86,17 +134,31 @@ namespace DeathWorkshop
             UI.Style(this,isNew?"Create an item":"Edit item",1250,760);
             inputMode.FormattingEnabled=true;
             inputMode.Format+=(s,e)=>{if(e.ListItem is EntryMode m)e.Value=m==EntryMode.StoredLevel?"Stored level":m==EntryMode.DodgeTarget?"Target dodge chance":"Gameplay bonus";};
-            MinimumSize=new Size(800,640);
+            MinimumSize=UI.ClampMinimum(800,540);
             var panel=UI.Stack();panel.AutoScroll=false;Controls.Add(panel);
-            var head=UI.Label(isNew?"Create an item":"Edit item");head.Font=UI.Title;panel.Row(head);
+            head=UI.Label(isNew?"Create an item":"Edit item");head.Font=UI.Title;panel.Row(head);
             if(isNew && item==null){
-                var b=UI.Bar();b.Controls.AddRange(new Control[]{UI.Label("Equipment slot"),slotFilter,UI.Label("Search item bases"),baseQuery,
-                    UI.Button("Clear base search",()=>{baseQuery.Clear();baseQuery.Focus();}),bases});panel.Row(b);
+                clearBaseButton=UI.Button("Clear base search",()=>{baseQuery.Clear();baseQuery.Focus();});
+                clearBaseButton.Enabled=false;
+                var baseFilterRow=UI.Bar();
+                baseFilterRow.Controls.AddRange(new Control[]{UI.Label("Equipment slot"),slotFilter,UI.Label("Search item bases"),baseQuery,clearBaseButton});
+                panel.Row(baseFilterRow);
+                var basePickRow=UI.Bar();
+                basePickRow.Controls.AddRange(new Control[]{UI.Label("Item base"),bases});
+                panel.Row(basePickRow);
             }
             var values=UI.Bar();
             values.Controls.AddRange(new Control[]{UI.Label("Rarity"),rarity,UI.Label("Tier"),tier,
                 UI.Button("Technical item data…",()=>UI.View(this,"Item data",Result.ToString(Formatting.Indented)))});
             panel.Row(values);panel.Row(info);
+            fixedBannerBox=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,BackColor=WorkshopTheme.Surface,Padding=new Padding(10,7,10,7),Margin=new Padding(4,2,4,4),Visible=false};
+            fixedBannerBox.Paint+=(s,e)=>{using(var pen=new Pen(WorkshopTheme.Edge))e.Graphics.DrawRectangle(pen,0,0,fixedBannerBox.Width-1,fixedBannerBox.Height-1);};
+            fixedBanner=UI.Label("");
+            fixedBanner.ForeColor=UI.Pine;
+            fixedBanner.BackColor=WorkshopTheme.Surface;
+            fixedBanner.Margin=Padding.Empty;
+            fixedBannerBox.Row(fixedBanner);
+            panel.Row(fixedBannerBox);
 
             var left=UI.Stack();left.Padding=new Padding(4);left.AutoScroll=false;
             left.Row(UI.Heading("Current modifiers"));left.Row(rows,true);
@@ -104,12 +166,14 @@ namespace DeathWorkshop
 
             var browse=UI.Stack();browse.Padding=new Padding(4);browse.AutoScroll=false;
             browse.Row(UI.Search("Search &modifiers",statQuery));
-            searchBar.Controls.AddRange(new Control[]{UI.Label("Category"),category,hideAdded,hideNoEffect,matches});browse.Row(searchBar);
+            matches.ForeColor=WorkshopTheme.Secondary;
+            searchBar.Controls.AddRange(new Control[]{UI.Label("Category"),category,matches});browse.Row(searchBar);
+            filterFlagsBar.Controls.AddRange(new Control[]{hideAdded,hideNoEffect});browse.Row(filterFlagsBar);
             stats.Dock=DockStyle.Fill;stats.Margin=new Padding(4);UpdateCatalogItemHeight();browse.Row(stats,true);
 
             var detail=UI.Stack();detail.Padding=new Padding(4);detail.AutoScroll=false;
             var detailHead=UI.Bar();
-            details=UI.Button("Definition details",StatDetails);
+            details=UI.Button("Definition details\u2026",StatDetails);
             detailHead.Controls.AddRange(new Control[]{operationHeading,details});detail.Row(detailHead);
             lockNotice.ForeColor=UI.Pine;lockNotice.Margin=new Padding(5,0,4,4);lockNotice.Visible=false;detail.Row(lockNotice);
             editBar.Controls.AddRange(new Control[]{valueLabel,level,unitLabel});detail.Row(editBar);
@@ -148,6 +212,10 @@ namespace DeathWorkshop
             }
             panel.Row(views);panel.Row(editor,true);
             editor.SizeChanged+=(s,e)=>UpdateNavigation();
+            panel.SizeChanged+=(s,e)=>{
+                int maxW=Math.Max(320,panel.ClientSize.Width-48);
+                fixedBanner.MaximumSize=new Size(maxW,0);
+            };
             detail.SizeChanged+=(s,e)=>{
                 int maxW=Math.Max(170,detail.ClientSize.Width-18);
                 lockNotice.MaximumSize=new Size(maxW,0);
@@ -163,18 +231,36 @@ namespace DeathWorkshop
             tips.SetToolTip(restoreLevel,"Restore this modifier's opening level and Enhanced flag. A new modifier resets to level 1.");
             tips.SetToolTip(remove,"Remove the selected modifier from this draft.");
             FormClosed+=(s,e)=>tips.Dispose();
+            FormClosing+=(s,e)=>{
+                if(DialogResult!=DialogResult.OK && IsDraftDirty && e.CloseReason==CloseReason.UserClosing){
+                    if(!ConfirmPrompt(this,"Discard your unsaved changes to this item?","Discard changes"))e.Cancel=true;
+                }
+            };
 
-            var stageNote=UI.Label(isNew?"Choose a destination, then review and save the item from the main window.":
+            stageNote=UI.Label(isNew?"Choose a destination, then review and save the item from the main window.":
                 "Your changes stay in your draft until you save them in Review & save.");
-            stageNote.UseMnemonic=false;
             stageNote.ForeColor=WorkshopTheme.Secondary;panel.Row(stageNote);
-            var footer=UI.Bar();footer.Controls.Add(UI.Button(isNew?"Choose destination":"Save item changes",Accept,true));
-            if(item!=null)footer.Controls.Add(UI.Button("Compare with original",CompareWithOriginal));
-            footer.Controls.Add(UI.Button("Reset draft",()=>{var old=original??db.Create(Base);LoadItem(old);}));
+            var footer=UI.Bar();
+            acceptButton=UI.Button(isNew?"Choose destination\u2026":"Save item changes",Accept,true);
+            footer.Controls.Add(acceptButton);
+            createCopyButton=UI.Button("Create editable copy\u2026",CreateEditableCopy,true);
+            createCopyButton.Visible=false;
+            footer.Controls.Add(createCopyButton);
+            if(item!=null){compareButton=UI.Button("Compare with original\u2026",CompareWithOriginal);footer.Controls.Add(compareButton);}
+            resetButton=UI.Button("Reset draft",()=>{
+                if(!IsDraftDirty)return;
+                if(!ConfirmPrompt(this,"Reset all unsaved changes to this item draft?","Reset draft"))return;
+                var old=ConvertedToNewCopy?openingDraft:(original??db.Create(Base));
+                LoadItem(old);
+            });
+            footer.Controls.Add(resetButton);
             if(isNew){convert=UI.Button("Use editable base",()=>{var draft=db.EditableCopy(Result);baseQuery.Clear();LoadItem(draft);});footer.Controls.Add(convert);}
             footer.Controls.Add(UI.Button("Save preset…",SavePreset));
-            var cancel=UI.Button("Cancel",Close);footer.Controls.Add(cancel);CancelButton=cancel;panel.Row(footer);
-            Shown+=(s,e)=>{UpdateCatalogItemHeight();RestoreLayout();ShowView(original!=null && create?EditorView.Preview:create?EditorView.Browse:EditorView.Draft);};
+            cancelButton=UI.Button("Cancel",Close);footer.Controls.Add(cancelButton);CancelButton=cancelButton;panel.Row(footer);
+            Shown+=(s,e)=>{
+                fixedBanner.MaximumSize=new Size(Math.Max(320,panel.ClientSize.Width-48),0);
+                UpdateCatalogItemHeight();RestoreLayout();ShowView(original!=null && create?EditorView.Preview:create?EditorView.Browse:EditorView.Draft);
+            };
             rows.ClientSizeChanged+=(s,e)=>FitColumns();
             statQuery.KeyDown+=(s,e)=>{
                 if(e.KeyCode==Keys.Down && stats.Items.Count>0){stats.Focus();e.SuppressKeyPress=true;}
@@ -186,7 +272,7 @@ namespace DeathWorkshop
             };
             stats.DrawItem+=(s,e)=>{
                 var stat=e.Index>=0 && e.Index<stats.Items.Count?stats.Items[e.Index] as Stat:null;
-                WorkshopTheme.DrawCatalogStat(stats,e,stat==null?"":StatLabel(stat),stat!=null && draftCodes.Contains(stat.Code),IsDebuff(stat),stat!=null && stat.Display.NoAttachedAbility);
+                WorkshopTheme.DrawCatalogStat(stats,e,stat==null?"":StatLabel(stat),stat!=null && draftCodes.Contains(stat.Code),IsDebuff(stat),stat!=null && stat.Display.NoAttachedAbility,stat!=null && stat.Display.IsDuplicateEntry);
             };
             int lastHover=-1;
             stats.MouseMove+=(s,e)=>{
@@ -197,12 +283,13 @@ namespace DeathWorkshop
                 bool added=draftCodes.Contains(stat.Code);
                 bool debuff=IsDebuff(stat);
                 bool noEffect=stat.Display.NoAttachedAbility;
-                int avail=stats.ClientSize.Width-12-WorkshopTheme.MeasureCatalogBadgesWidth(added,debuff,noEffect);
+                bool duplicate=stat.Display.IsDuplicateEntry;
+                int avail=stats.ClientSize.Width-12-WorkshopTheme.MeasureCatalogBadgesWidth(added,debuff,noEffect,duplicate);
                 tips.SetToolTip(stats,TextRenderer.MeasureText(label,stats.Font).Width>=avail?label:null);
             };
             UI.Items(slotFilter,new[]{"All slots"}.Concat(Catalog.Types).ToArray());
             UI.Items(category,new[]{"All modifiers","Base modifiers","Special effects","Offers & charges","Combat","Survival"}
-                .Concat(db.Stats.Values.Select(x=>x.Policy.Family).Distinct().OrderBy(x=>x)).ToArray());
+                .Concat(db.Stats.Values.Select(x=>FamilyLabel(x.Policy.Family)).Distinct().OrderBy(x=>x)).ToArray());
             slotFilter.AccessibleName="Equipment slot filter";baseQuery.AccessibleName="Search base items";bases.AccessibleName="Base item";
             rarity.AccessibleName="Item rarity";tier.AccessibleName="Item tier";inputMode.AccessibleName="Modifier input mode";
             category.AccessibleName="Modifier category";statQuery.AccessibleName="Search modifiers";stats.AccessibleName="Modifier to edit";level.AccessibleName="Modifier value";
@@ -210,10 +297,10 @@ namespace DeathWorkshop
             hideAdded.CheckedChanged+=(s,e)=>FilterStats();
             hideNoEffect.CheckedChanged+=(s,e)=>FilterStats();
             UI.Items(rarity,Catalog.Rarities);UI.Items(tier,new object[]{"1","2","3","4","5"});
-            baseQuery.TextChanged+=(s,e)=>FilterBases();bases.SelectedIndexChanged+=(s,e)=>{
+            baseQuery.TextChanged+=(s,e)=>{if(clearBaseButton!=null)clearBaseButton.Enabled=baseQuery.TextLength>0;FilterBases();};bases.SelectedIndexChanged+=(s,e)=>{
                 if(filling || !(bases.SelectedItem is BaseItem selected) || ReferenceEquals(Base,selected))return;
                 if((pendingStat || !JToken.DeepEquals(Result,openingDraft)) &&
-                    !UI.Confirm(this,"Changing the base starts a new item draft. Discard your current draft?","Change item base")){
+                    !ConfirmPrompt(this,"Changing the base starts a new item draft. Discard your current draft?","Change item base")){
                     FilterBases();return;
                 }
                 LoadItem(db.Create(selected));
@@ -306,7 +393,7 @@ namespace DeathWorkshop
             if(view==EditorView.Browse || view==EditorView.Draft){
                 bool requested=view==EditorView.Draft;
                 if(editingExisting!=requested){
-                    if(pendingStat && !UI.Confirm(this,"Discard the pending modifier input and switch lists? Values already applied to the item are kept.","Switch modifier list"))return;
+                    if(pendingStat && !ConfirmPrompt(this,"Discard the pending modifier input and switch lists? Values already applied to the item are kept.","Switch modifier list"))return;
                     ClearFeedback();
                     editingExisting=requested;pendingStat=false;
                     if(editingExisting){
@@ -378,7 +465,7 @@ namespace DeathWorkshop
         {
             if(!force && next==activeStat)return true;
             if(next==null){activeStat=null;pendingStat=false;ClearFeedback();return true;}
-            if(!force && pendingStat && !UI.Confirm(this,"Discard the pending modifier input and switch? Changes already added to the draft are kept.","Switch modifier"))return false;
+            if(!force && pendingStat && !ConfirmPrompt(this,"Discard the pending modifier input and switch? Changes already added to the draft are kept.","Switch modifier"))return false;
             if(next!=activeStat)ClearFeedback();
             activeStat=next;
             var saved=Affixes.FirstOrDefault(x=>(string)x["Code"]==next.Code);
@@ -424,7 +511,7 @@ namespace DeathWorkshop
             var terms=statQuery.Text.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
             var values=db.Stats.Values.Where(x=>MatchesCategory(x) &&
                 (!hideAdded.Checked || !draftCodes.Contains(x.Code)) &&
-                (!hideNoEffect.Checked || !x.Display.NoAttachedAbility) &&
+                (!hideNoEffect.Checked || (!x.Display.NoAttachedAbility && !x.Display.IsDuplicateEntry)) &&
                 terms.All(term=>x.Display.Search.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)).OrderBy(x=>x.Name).Cast<object>().ToArray();
             var preferred=editingExisting?catalogSelection:activeStat??catalogSelection;
             var choice=values.Contains(preferred)?preferred:!editingExisting && pendingStat?null:values.Cast<Stat>().FirstOrDefault();
@@ -448,7 +535,7 @@ namespace DeathWorkshop
                 case "Offers & charges":return stat.IsRarityRoll || new[]{"reroll","banish","skip","revivals","boon_slot","god_weight"}.Contains(stat.Ability);
                 case "Combat":return stat.Special || new[]{"Damage","Action frequency","Critical modifier","Entity or hit count"}.Contains(stat.Policy.Family);
                 case "Survival":return new[]{"Raw evasion","Evasion scaling","Armor","Health","Healing","Damage reduction"}.Contains(stat.Policy.Family);
-                default:return (string)category.SelectedItem==stat.Policy.Family;
+                default:return (string)category.SelectedItem==FamilyLabel(stat.Policy.Family);
             }
         }
         ModifierBonus Bonus=>activeStat==null?null:ModifierBonus.For(activeStat,CurrentTier);
@@ -459,7 +546,7 @@ namespace DeathWorkshop
             bool wasFilling=filling;filling=true;
             inputAnchor=n;
             level.Text=currentMode==EntryMode.StoredLevel || bonus==null?n.ToString(CultureInfo.InvariantCulture):
-                currentMode==EntryMode.DodgeTarget?(100*NumericPolicy.Dodge(activeStat.Component(n,CurrentTier))).ToString("0.################",CultureInfo.InvariantCulture):
+                currentMode==EntryMode.DodgeTarget?(100*NumericPolicy.Dodge(activeStat.Component(n,CurrentTier))).ToString("G17",CultureInfo.InvariantCulture):
                 bonus.FormatClean(n);
             filling=wasFilling;
         }
@@ -487,22 +574,82 @@ namespace DeathWorkshop
             if(inputAnchor.HasValue)return inputAnchor.Value;
             var bonus=Bonus;
             if(raw || bonus==null)return Data.Level(level.Text);
-            Data.Require(decimal.TryParse(level.Text,NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out decimal desired),
-                "Enter a number using a decimal point, such as 12.5.");
             int max=Maximum(activeStat,db.AllowExperimental);
             if(dodgeTarget && activeStat.Code=="e"){
-                int n=NumericPolicy.AtLeastDodge(activeStat,(double)desired,CurrentTier);
+                Data.Require(double.TryParse(level.Text,NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out double pct) && !double.IsNaN(pct) && !double.IsInfinity(pct),
+                    "Enter a number using a decimal point, such as 12.5.");
+                int n=NumericPolicy.AtLeastDodge(activeStat,pct,CurrentTier,max);
                 Data.Require(n<=max,"That dodge target exceeds the active editor limit.");
                 return n;
             }
+            Data.Require(decimal.TryParse(level.Text,NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out decimal desired),
+                "Enter a number using a decimal point, such as 12.5.");
+            if(activeStat.Step<0 && desired>0)
+                throw new InvalidDataException("This is a reduction modifier \u2014 enter a negative number (for example, -"+desired.ToString("0.##",CultureInfo.InvariantCulture)+").");
             return bonus.LevelFor(desired,activeStat,CurrentTier,max,roundUp);
         }
 
+        void CreateEditableCopy()
+        {
+            Data.Require(IsFixed && db.CanCreateEditableCopy(Base),"No compatible editable base exists for this item.");
+            var draft=db.EditableCopy(Result);
+            create=true;
+            ConvertedToNewCopy=true;
+            Text="Create an item";
+            head.Text="Create an item";
+            acceptButton.Text="Choose destination\u2026";
+            acceptButton.AccessibleName=acceptButton.Text;
+            stageNote.Text="Choose a destination, then review and save the item from the main window.";
+            LoadItem(draft);
+            ShowView(EditorView.Draft);
+        }
+        void SyncFixedUniqueUi()
+        {
+            bool canCopy=IsFixed && db.CanCreateEditableCopy(Base);
+            if(IsFixed && !create){
+                fixedBanner.Text=canCopy
+                    ?"This unique item uses a fixed template and cannot be edited directly. Click Create editable copy\u2026 below to start a customizable copy."
+                    :"This unique item uses a fixed template and cannot be edited directly. No compatible editable base exists for this item.";
+                fixedBannerBox.Visible=true;
+                acceptButton.Visible=false;
+                resetButton.Visible=false;
+                createCopyButton.Visible=canCopy;
+                if(compareButton!=null)compareButton.Visible=false;
+                if(convert!=null)convert.Visible=false;
+                cancelButton.Text="Close";cancelButton.AccessibleName="Close";
+                stageNote.Visible=false;
+            }else if(IsFixed && create){
+                fixedBanner.Text=canCopy
+                    ?"This unique item uses a fixed template. Click Use editable base below to unlock editing, or click Choose destination\u2026 to duplicate it as-is."
+                    :"This unique item uses a fixed template and cannot be edited. No compatible editable base exists, so it can only be duplicated as-is.";
+                fixedBannerBox.Visible=true;
+                acceptButton.Visible=true;
+                resetButton.Visible=true;
+                createCopyButton.Visible=false;
+                if(compareButton!=null)compareButton.Visible=true;
+                if(convert!=null)convert.Visible=canCopy;
+                cancelButton.Text="Cancel";cancelButton.AccessibleName="Cancel";
+                stageNote.Visible=true;
+            }else{
+                fixedBannerBox.Visible=false;
+                acceptButton.Visible=true;
+                resetButton.Visible=true;
+                createCopyButton.Visible=false;
+                if(compareButton!=null)compareButton.Visible=true;
+                if(convert!=null)convert.Visible=false;
+                cancelButton.Text="Cancel";cancelButton.AccessibleName="Cancel";
+                stageNote.Visible=true;
+            }
+        }
+        void SyncDraftButtons()
+        {
+            if(resetButton!=null)resetButton.Enabled=IsDraftDirty;
+        }
         void LoadItem(JObject item)
         {
             filling=true;ClearFeedback();Result=Data.Copy(item);openingDraft=Data.Copy(item);if(bases.Items.Contains(Base))bases.SelectedItem=Base;
             tier.SelectedIndex=(int)Result["TierIndex"];rarity.SelectedIndex=(int)Result["Rarity"];
-            if(convert!=null)convert.Visible=IsFixed && !string.IsNullOrEmpty(Base.OrdinaryBase);
+            SyncFixedUniqueUi();
             tier.Enabled=rarity.Enabled=!IsFixed;
             activeStat=null;catalogSelection=null;draftSelection=null;filling=false;pendingStat=false;RefreshRows();
             var first=Affixes.Count>0 && db.Stats.TryGetValue((string)Affixes[0]["Code"],out var stat)?stat:db.Stats["h"];
@@ -511,7 +658,7 @@ namespace DeathWorkshop
         void RefreshRows()
         {
             rows.AccessibleName="Modifiers on this draft";
-            info.Text=(Base.Name==Catalog.Types[Base.Type]?Base.Name:Base.Name+"  ·  "+Catalog.Types[Base.Type])+"  ·  "+Base.EquipSummary+"  |  "+Affixes.Count+" saved affixes"+(IsFixed?"  ·  Fixed unique template":"");
+            info.Text=(Base.Name==Catalog.Types[Base.Type]?Base.Name:Base.Name+"  ·  "+Catalog.Types[Base.Type])+"  ·  "+Base.EquipSummary+"  |  "+Affixes.Count+(Affixes.Count==1?" modifier":" modifiers")+(IsFixed?"  ·  Fixed unique template":"");
             if(viewButtons.TryGetValue(EditorView.Draft,out var draftTab)){
                 draftTab.Text="Current modifiers ("+Affixes.Count+")";
                 draftTab.AccessibleName="Show current modifiers, "+Affixes.Count+" on item";
@@ -531,11 +678,12 @@ namespace DeathWorkshop
             rows.ShowItemToolTips=true;rows.EndUpdate();
             SelectDraftRow(draftSelection);
             if(topCode!=null){var top=rows.Items.Cast<ListViewItem>().FirstOrDefault(r=>(string)r.Tag==topCode);if(top!=null)rows.TopItem=top;}
-            filling=false;stats.Invalidate();FitColumns();RefreshItemPreview();
+            filling=false;stats.Invalidate();FitColumns();RefreshItemPreview();SyncDraftButtons();
         }
 
         void Hint()
         {
+            SyncDraftButtons();
             hint.ForeColor=UI.Ink;
             var st=SelectedStat;
             bool selected=st!=null && st==activeStat;
@@ -546,6 +694,7 @@ namespace DeathWorkshop
             details.Enabled=selected;details.Visible=selected && advanced.Checked;
             operationHeading.Text=editingExisting?"Edit existing modifier":"Add modifier";
             add.Enabled=restoreLevel.Enabled=remove.Enabled=false;
+            remove.Visible=editingExisting && !IsFixed;
             if(!selected){
                 lockNotice.Visible=false;
                 if(actionFeedback!=null){draftState.ForeColor=actionFeedbackSuccess?WorkshopTheme.Success:UI.Pine;draftState.Text=actionFeedback;}
@@ -563,6 +712,7 @@ namespace DeathWorkshop
             add.AccessibleName=add.Text;
             add.Enabled=!IsFixed && (editingExisting==existing || alreadyOnItem);
             restoreLevel.Enabled=!IsFixed && !alreadyOnItem;
+            remove.Visible=editingExisting && !IsFixed;
             remove.Enabled=editingExisting && existing && !IsFixed;
             advanced.Enabled=!IsFixed;
             experimental.Enabled=!IsFixed;
@@ -600,8 +750,20 @@ namespace DeathWorkshop
                     : string.Join(", ",supported.Select(displayLimit)));
             }else if(raw){
                 budget.Text="Allowed range: 1 \u2013 "+activeMax.ToString("N0",CultureInfo.InvariantCulture)+" levels"+(expActive?" (Experimental)":"");
+            }else if(dodgeTarget){
+                string lowDodge=(100*NumericPolicy.Dodge(st.Component(1,t))).ToString("0.####",CultureInfo.InvariantCulture)+"%";
+                string highDodge=(100*NumericPolicy.Dodge(st.Component(activeMax,t))).ToString("0.####",CultureInfo.InvariantCulture)+"%";
+                budget.Text="Allowed range: "+lowDodge+" \u2013 "+highDodge+" dodge"+(expActive?" (Experimental)":"");
             }else{
-                budget.Text="Allowed range: "+displayLimit(1)+" \u2013 "+displayLimit(activeMax)+(expActive?" (Experimental)":"");
+                decimal v1=bonus.Amount(1), vMax=bonus.Amount(activeMax);
+                int lowLvl=v1<=vMax?1:activeMax, highLvl=v1<=vMax?activeMax:1;
+                string lowNum=bonus.FormatClean(lowLvl,true), highNum=bonus.FormatClean(highLvl,true);
+                string rangeText=gameplayUnit=="%"
+                    ? lowNum+"% \u2013 "+highNum+"%"
+                    : gameplayUnit.Length>0
+                        ? lowNum+" \u2013 "+highNum+" "+gameplayUnit
+                        : lowNum+" \u2013 "+highNum;
+                budget.Text="Allowed range: "+rangeText+(expActive?" (Experimental)":"");
             }
             int n;
             try{n=ReadCurrent();}
@@ -625,7 +787,19 @@ namespace DeathWorkshop
             void Blank()=>displayLines.Add(new PreviewLine("",UI.Ink,false));
             if(bonus==null && !alreadyOnItem){
                 Blank();
-                displayLines.Add(new PreviewLine("Use the supported stored levels for this effect. A single direct bonus cannot be resolved reliably.",WorkshopTheme.Secondary,false));
+                if(st.FixedComponents){
+                    displayLines.Add(new PreviewLine(
+                        "Fixed effect \u2014 Level 1 gives the full effect (higher levels only change gold value).",
+                        WorkshopTheme.Secondary,false,
+                        new ModifierNote(0,null,"Stored level",
+                            "Written directly to the save file's Levels field. All ability parameters on this definition have zero level growth; higher stored levels only scale item value points and gold price.")));
+                }else{
+                    displayLines.Add(new PreviewLine(
+                        "Adjust the level above to scale this effect \u2014 the resulting stats update below.",
+                        WorkshopTheme.Secondary,false,
+                        new ModifierNote(0,null,"Stored level",
+                            "Direct bonus entry is unavailable because this modifier scales multiple parameters or uses a custom game script. Use Stored level to set the exact integer saved in the file, or open Definition details\u2026 for raw handler data.")));
+                }
             }else if(bonus!=null && bonus.Explanation.Length>0){
                 Blank();
                 displayLines.Add(new PreviewLine(bonus.Explanation,WorkshopTheme.Secondary,false));
@@ -741,7 +915,7 @@ namespace DeathWorkshop
         void Remove()
         {
             Data.Require(editingExisting && !IsFixed && Index>=0 && DraftStat==activeStat,"Select a current modifier to remove.");
-            if(pendingStat && !UI.Confirm(this,"Remove this modifier and discard its pending input?","Remove modifier"))return;
+            if(pendingStat && !ConfirmPrompt(this,"Remove this modifier and discard its pending input?","Remove modifier"))return;
             ClearFeedback();
             int next=Math.Min(Index,Affixes.Count-2);
             Affixes.RemoveAt(Index);
@@ -763,22 +937,38 @@ namespace DeathWorkshop
             UI.View(this,st.Name,string.Join("\r\n\r\n",new[]{st.Display.Render(st,n,t),
                 st.Display.Source,st.Display.WordingUnverified||st.Display.NoAttachedAbility||st.Display.RecoveredDescription!=null?"Installed localization: "+(st.Display.RawText??"(missing)"):"", "Item naming words in the game: "+(st.Display.Prefix??"—")+" / "+(st.Display.Suffix??"—")+".",
                 st.Limits(t,(int)Result["Rarity"])+". "+st.Policy.Reason,
-                "An affix is one saved modifier. A special effect may add several ability parameters. Values here assume the item alone. A full run can change their effects.",
+                "Each entry is one saved modifier. A special effect may add several ability parameters. Values here assume the item alone. A full run can change their effects.",
                 EnhancementHelp,
                 "Technical details · "+st.Code+" · "+st.Group+" · "+st.Ability,
                 string.Join("\r\n",st.Display.Parts.Select(p=>"Ability "+(p.Ability+1)+" · "+p.Id+" = "+p.At(n,st.Divisor[t]).ToString("G7",CultureInfo.InvariantCulture)+(p.Scaling!=0?" (can scale in a run)":""))),
-                "Tier divisor "+st.Divisor[t]+". Single-affix price ceiling "+NumericPolicy.PriceBound(t,(int)Result["Rarity"],st.Cost[t],st.Gold)+" levels. Other modifiers share that budget."}));
+                "Tier divisor "+st.Divisor[t]+". Single-modifier price ceiling: "+NumericPolicy.PriceBound(t,(int)Result["Rarity"],st.Cost[t],st.Gold).ToString("N0",CultureInfo.InvariantCulture)+" levels. Other modifiers share that budget."}));
         }
         void Accept()
         {
             Data.Require(!create || original!=null || bases.SelectedIndex>=0,"Choose an item base from the search results.");
             if(pendingStat && !IsFixed){
                 ShowView(EditorView.Modifier);
-                hint.Text=SelectedStat==null?"Restore or discard the pending modifier input before reviewing the draft.":"Use Add or Update to apply the pending input before reviewing the draft.";
-                return;
+                if(SelectedStat==null){
+                    draftState.ForeColor=WorkshopTheme.Error;
+                    draftState.Text="Clear the modifier search to apply or reset your pending edit before continuing.";
+                    return;
+                }
+                if(ConfirmPrompt(this,"You have an unapplied modifier edit. Apply it to the item before continuing?","Unapplied modifier edit")){
+                    try{ApplyStat();}
+                    catch(Exception error) when(error is InvalidDataException || error is OverflowException){
+                        draftState.ForeColor=WorkshopTheme.Error;
+                        draftState.Text=error is OverflowException?"Enter a smaller number.":UI.Message(error);
+                        level.Focus();level.SelectAll();
+                        return;
+                    }
+                }else{
+                    draftState.ForeColor=WorkshopTheme.Error;
+                    draftState.Text="Apply or reset your pending modifier edit before continuing.";
+                    return;
+                }
             }
             var warnings=Rules.Validate(db,Result);
-            if(warnings.Count>0 && !UI.Confirm(this,string.Join(Environment.NewLine+Environment.NewLine,warnings.Take(8))+"\r\n\r\nStage this configuration?","Review item effects"))return;
+            if(warnings.Count>0 && !ConfirmPrompt(this,string.Join(Environment.NewLine+Environment.NewLine,warnings.Take(8))+"\r\n\r\nKeep this configuration in your draft?","Review item effects"))return;
             DialogResult=DialogResult.OK;
         }
         void SavePreset()

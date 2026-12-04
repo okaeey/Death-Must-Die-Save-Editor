@@ -11,20 +11,21 @@ namespace DeathWorkshop
     internal sealed class ReviewDialog : Form
     {
         readonly List<ReviewSection> operations=new List<ReviewSection>();
+        static string OperationLabel(ChangeKind kind)=>kind==ChangeKind.Insert?"Add":kind==ChangeKind.Remove?"Delete":kind.ToString();
         internal ReviewDialog(Catalog catalog,ReviewedWrite review)
         {
-            UI.Style(this,"Review staged changes",790,640);
-            MinimumSize=new Size(570,380);
+            UI.Style(this,"Review changes",790,640);
+            MinimumSize=UI.ClampMinimum(570,380);
             var layout=UI.Stack();layout.AutoScroll=false;Controls.Add(layout);
             var title=UI.Label("Review changes");title.Font=UI.Title;layout.Row(title);
-            layout.Row(UI.Label(review.Profile+" · "+review.TotalOperations+(review.TotalOperations==1?" staged operation":" staged operations")));
+            layout.Row(UI.Label(review.Profile+" · "+review.TotalOperations+(review.TotalOperations==1?" pending change":" pending changes")));
             if(review.TotalOperations>1){
                 var options=UI.Bar();
                 options.Controls.Add(UI.Button("Expand all",()=>SetAll(true)));
                 options.Controls.Add(UI.Button("Collapse all",()=>SetAll(false)));
                 layout.Row(options);
             }
-            var scroll=new Panel{AutoScroll=true,Dock=DockStyle.Fill,AccessibleName="Staged operations",TabStop=true,BackColor=WorkshopTheme.Surface};
+            var scroll=new Panel{AutoScroll=true,Dock=DockStyle.Fill,AccessibleName="Pending changes",TabStop=true,BackColor=WorkshopTheme.Surface};
             var list=new TableLayoutPanel{ColumnCount=1,AutoSize=true,Dock=DockStyle.Top,Padding=new Padding(6),BackColor=WorkshopTheme.Surface};
             scroll.Controls.Add(list);layout.Row(scroll,true);
             if(review.Gold!=null){
@@ -55,12 +56,13 @@ namespace DeathWorkshop
                 int rarity=(int?)item["Rarity"]??-1;
                 var diff=op.Kind==ChangeKind.Edit?new ItemComparison(catalog,op.Before,op.After):null;
                 var slots=op.Kind==ChangeKind.Remove?op.BeforeSlots:op.AfterSlots;
-                string heading=op.Kind+" · "+(slots.Count>1&&op.Before==null?slots.Count+" × ":"")+catalog.Name(item)+" · "+PlayerText.Rarity(rarity)+" · Tier "+((int)item["TierIndex"]+1);
-                string summary=Locations(slots)+(diff==null?"":" | "+diff.Added+" added · "+diff.Removed+" removed · "+diff.Updated+" updated"+
+                string heading=OperationLabel(op.Kind)+" · "+(slots.Count>1&&op.Before==null?slots.Count+" × ":"")+catalog.Name(item)+" · "+PlayerText.Rarity(rarity)+" · Tier "+((int)item["TierIndex"]+1);
+                string summary=Locations(review.Document,slots)+(diff==null?"":" | "+diff.Added+" added · "+diff.Removed+" removed · "+diff.Updated+" updated"+
                     (diff.Properties.Count==0?"":" · item properties"));
                 var section=new ReviewSection(heading,summary,()=>Details(catalog,op,diff,review.Document));
                 operations.Add(section);list.Row(section);
             }
+            if(operations.Count==1)operations[0].Expanded=true;
             Label steamNotice=null;
             if(review.Achievements.Length>0){
                 int unlocked=review.Achievements.Count(a=>a.AfterUnlocked);
@@ -70,18 +72,22 @@ namespace DeathWorkshop
                     :unlocked>0
                         ?"Steam sync notice: Unlocked achievements will automatically sync and unlock on Steam the next time you load this save while connected to Steam."
                         :"Steam sync notice: Locking achievements only updates this local save (resetting score progress to 0 and removing linked Lobby trophies). It will not remove achievements already unlocked on Steam.";
+                var noticeBox=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,BackColor=WorkshopTheme.Surface,Padding=new Padding(10,8,10,8),Margin=new Padding(4,4,4,4)};
+                noticeBox.Paint+=(s,e)=>{using(var pen=new Pen(WorkshopTheme.Edge))e.Graphics.DrawRectangle(pen,0,0,noticeBox.Width-1,noticeBox.Height-1);};
                 steamNotice=UI.Label(steamText);
-                steamNotice.ForeColor=WorkshopTheme.Error;
-                steamNotice.Margin=new Padding(5,6,7,2);
-                steamNotice.MaximumSize=new Size(Math.Max(300,ClientSize.Width-43),0);
-                layout.Row(steamNotice);
+                steamNotice.ForeColor=UI.Pine;
+                steamNotice.BackColor=WorkshopTheme.Surface;
+                steamNotice.Margin=Padding.Empty;
+                steamNotice.MaximumSize=new Size(Math.Max(300,ClientSize.Width-64),0);
+                noticeBox.Row(steamNotice);
+                layout.Row(noticeBox);
             }
-            var warning=UI.Label("Close the game and wait for Steam to finish syncing. A verified backup is created before writing "+review.Profile+".");
+            var warning=UI.Label("Close the game and wait for Steam Cloud to finish syncing. A verified backup is created before writing "+review.Profile+".");
             warning.ForeColor=UI.Pine;
             layout.SizeChanged+=(s,e)=>{
                 int maxW=Math.Max(300,layout.ClientSize.Width-43);
                 warning.MaximumSize=new Size(maxW,0);
-                if(steamNotice!=null)steamNotice.MaximumSize=new Size(maxW,0);
+                if(steamNotice!=null)steamNotice.MaximumSize=new Size(Math.Max(300,layout.ClientSize.Width-64),0);
             };
             warning.MaximumSize=new Size(Math.Max(300,ClientSize.Width-43),0);layout.Row(warning);
             var actions=UI.Bar();
@@ -96,7 +102,7 @@ namespace DeathWorkshop
             var lines=new List<(string,Color,bool)>{
                 ("Saved gold: "+gold.Before.ToString("N0",CultureInfo.InvariantCulture),WorkshopTheme.Secondary,false),
                 ("New gold: "+gold.After.ToString("N0",CultureInfo.InvariantCulture),UI.Ink,true),
-                ("Delta: "+(gold.Delta>=0?"+":"")+gold.Delta.ToString("N0",CultureInfo.InvariantCulture)+" gold",gold.Delta>=0?WorkshopTheme.Success:WorkshopTheme.Error,false)
+                ("Change: "+(gold.Delta>=0?"+":"")+gold.Delta.ToString("N0",CultureInfo.InvariantCulture)+" gold",gold.Delta>=0?WorkshopTheme.Success:WorkshopTheme.Error,false)
             };
             if(gold.After>SaveDocument.GoldDefaultMax)
                 lines.Add(("Uses experimental gold limit (standard cap: "+SaveDocument.GoldDefaultMax.ToString("N0",CultureInfo.InvariantCulture)+"; experimental cap: "+SaveDocument.GoldExperimentalMax.ToString("N0",CultureInfo.InvariantCulture)+").",UI.Pine,false));
@@ -117,7 +123,7 @@ namespace DeathWorkshop
                 }
                 lines.Add((transition,UI.Ink,false));
                 if(change.RemovesTrophy)
-                    lines.Add(("Companion cleanup: removes linked Lobby trophy ("+def.TrophyName+") from local unlocks and progression.",UI.Pine,false));
+                    lines.Add(("Lobby trophy cleanup: removes "+def.TrophyName+" from local unlocks and progression.",UI.Pine,false));
                 else if(change.AfterUnlocked && def.HasTrophy)
                     lines.Add(("Linked Lobby trophy ("+def.TrophyName+") unlocks automatically when the game loads this save.",WorkshopTheme.Secondary,false));
             }
@@ -131,10 +137,16 @@ namespace DeathWorkshop
             finally{parent.ResumeLayout(true);}
         }
 
-        static string Locations(IEnumerable<ItemSlot> slots)
+        static string Locations(SaveDocument doc,IEnumerable<ItemSlot> slots)
         {
             var places=slots.GroupBy(s=>s.Container)
-                .Select(g=>g.First().Name+" · "+(g.Count()==1?"slot ":"slots ")+string.Join(", ",g.Select(s=>s.Index+1)));
+                .Select(g=>{
+                    var first=g.First();
+                    string label=doc!=null && first.Container>=0 && first.Container<doc.Containers.Count
+                        ? doc.Containers[first.Container].Label
+                        : first.Name;
+                    return label+" · "+(g.Count()==1?"slot ":"slots ")+string.Join(", ",g.Select(s=>s.Index+1));
+                });
             return string.Join(" | ",places);
         }
 
@@ -146,7 +158,7 @@ namespace DeathWorkshop
             FitText(changes);
             var lines=ComparisonLines(db,change.Before,change.After,diff).ToList();
             if(!change.BeforeSlots.SequenceEqual(change.AfterSlots))
-                lines.Insert(0,(Locations(change.BeforeSlots)+" → "+Locations(change.AfterSlots),UI.Ink,false));
+                lines.Insert(0,(Locations(doc,change.BeforeSlots)+" → "+Locations(doc,change.AfterSlots),UI.Ink,false));
             changes.ShowLines(lines);section.Row(changes);
             string totals=doc.LoadoutSummary(db,change);
             if(totals.Length>0) section.Row(new ReviewSection("Affected loadout totals","",()=>ReadOnlyDetails(totals.Trim())));
@@ -161,7 +173,6 @@ namespace DeathWorkshop
                 var entries=diff.Modifiers.Where(change=>kind==(change.Before==null?"Added":change.After==null?"Removed":"Updated")).ToArray();
                 if(entries.Length==0)continue;
                 Color sectionColor=kind=="Added"?WorkshopTheme.Success:kind=="Removed"?WorkshopTheme.Error:UI.Pine;
-                string prefix=kind=="Added"?"+ ":kind=="Removed"?"- ":"~ ";
                 yield return (kind+" · "+entries.Length,sectionColor,true);
                 foreach(var entry in entries){
                     var left=entry.Before==null?null:PlayerText.Modifier(db,entry.Before,(int)before["TierIndex"]);
@@ -169,10 +180,10 @@ namespace DeathWorkshop
                     if(left==null || right==null){
                         var part=left??right;
                         if(part.Special){
-                            yield return (prefix+part.Name+"  ·  "+part.Classification,sectionColor,true);
+                            yield return ("\u2022 "+part.Name+"  ·  "+part.Classification,sectionColor,true);
                             foreach(var line in part.Lines)yield return ("  "+line,sectionColor,false);
                         }else{
-                            foreach(var line in part.Lines)yield return (prefix+line,sectionColor,false);
+                            foreach(var line in part.Lines)yield return ("\u2022 "+line,sectionColor,false);
                         }
                     }else{
                         yield return ("~ "+right.Name,UI.Pine,true);

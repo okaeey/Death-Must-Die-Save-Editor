@@ -193,12 +193,34 @@ namespace DeathWorkshop
             if(slots.Count>0) Containers.Add(new Container{Name=name,CharacterCode=characterCode,Slots=slots,Writable=writable,Stash=stash,Equipment=equipment});
         }
         internal JObject At(Container c,int index)=>Data.Flag(c.Slots[index],"IsEmpty")?null:Entries[Data.Id(c.Slots[index]["Id"])];
+        internal long RepositoryPrice(Catalog db)
+        {
+            long total=0;
+            foreach(var item in Entries.Values){
+                long price=NumericPolicy.CalculateItemPrice(db,item);
+                if(price>0)total=total>long.MaxValue-price?long.MaxValue:total+price;
+            }
+            return total;
+        }
+        void ValidateRepositoryPrice(Catalog db,long projectedTotal)
+        {
+            if(projectedTotal<=NumericPolicy.MaxRepositoryPrice)return;
+            long openingTotal=Opening.RepositoryPrice(db);
+            Data.Require(projectedTotal<=openingTotal,
+                "The combined gold value of all items in this save ("+projectedTotal.ToString("N0",CultureInfo.InvariantCulture)+
+                ") exceeds the game's safe limit of "+NumericPolicy.MaxRepositoryPrice.ToString("N0",CultureInfo.InvariantCulture)+
+                " and could cause Death Must Die to crash when loading your profile. Reduce modifier levels or remove high-value items.");
+        }
         internal void Insert(Catalog db,Container dest,JObject item,int count,bool duplicate=false)
         {
             Data.Require(Containers.Contains(dest)&&dest.Writable,"Choose a backpack or stash page.");
             Rules.Validate(db,item);
             Data.Require(count>0 && count<=dest.Free,"The selected destination has "+dest.Free+" free slots. Choose another page or a smaller quantity.");
             Data.Require(LastId<=ulong.MaxValue-(ulong)count,"The repository has exhausted its ID space.");
+            long itemPrice=NumericPolicy.CalculateItemPrice(db,item);
+            long currentTotal=RepositoryPrice(db);
+            long projected=itemPrice>0 && count>(long.MaxValue-currentTotal)/itemPrice?long.MaxValue:currentTotal+itemPrice*count;
+            ValidateRepositoryPrice(db,projected);
             var targets=dest.Slots.Where(x=>(bool)x["IsEmpty"]).Take(count).ToArray();
             foreach(var slot in targets){
                 var copy=Data.Copy(item); if(!(bool)copy["IsUnique"]) copy["Code"]=Guid.NewGuid().ToString();
@@ -219,6 +241,11 @@ namespace DeathWorkshop
             foreach(string k in new[]{"Rarity","TierIndex","Affixes"}) copy[k]=updated[k].DeepClone();
             Rules.Validate(db,copy);
             if(JToken.DeepEquals(copy,original))return;
+            long oldPrice=NumericPolicy.CalculateItemPrice(db,original);
+            long newPrice=NumericPolicy.CalculateItemPrice(db,copy);
+            long baseTotal=Math.Max(0,RepositoryPrice(db)-oldPrice);
+            long projected=newPrice>0 && baseTotal>long.MaxValue-newPrice?long.MaxValue:baseTotal+newPrice;
+            ValidateRepositoryPrice(db,projected);
             var affected=Containers.Where(c=>c.Slots.Any(s=>!Data.Flag(s,"IsEmpty") && Data.Id(s["Id"])==id)).ToList();
             EquipmentTotals(db,id,copy,affected);
             original.Replace(copy);Entries[id]=copy;MarkChanged();
@@ -306,10 +333,14 @@ namespace DeathWorkshop
         internal void ValidateStaged(Catalog catalog)
         {
             var before=Opening;
+            bool itemAddedOrEdited=false;
             foreach(var entry in Entries){
-                if(!before.Entries.TryGetValue(entry.Key,out var old) || !JToken.DeepEquals(entry.Value,old))
+                if(!before.Entries.TryGetValue(entry.Key,out var old) || !JToken.DeepEquals(entry.Value,old)){
                     Rules.Validate(catalog,entry.Value);
+                    itemAddedOrEdited=true;
+                }
             }
+            if(itemAddedOrEdited)ValidateRepositoryPrice(catalog,RepositoryPrice(catalog));
             if(GoldChanged)ValidateGoldValue(catalog,Gold);
             foreach(var id in stagedAchievements.Keys)
                 Data.Require(catalog.AchievementsById.ContainsKey(id),"Unknown achievement: "+id);
@@ -338,11 +369,13 @@ namespace DeathWorkshop
                 if(def.IsScoreBased){
                     int target=item.Unlock?Math.Max(OpeningAchievementScore(def),def.ScoreMaxValue):0;
                     JObject existing=null;
-                    foreach(var token in scores){
-                        if(token is JObject o && o["Value1"]?.Type==JTokenType.String && (string)o["Value1"]==def.ScoreId){existing=o;break;}
+                    for(int i=0;i<scores.Count;i++){
+                        if(scores[i] is JObject o && o["Value1"]?.Type==JTokenType.String && (string)o["Value1"]==def.ScoreId){
+                            if(existing==null){existing=o;existing["Value2"]=target;}
+                            else{scores.RemoveAt(i);i--;}
+                        }
                     }
-                    if(existing!=null)existing["Value2"]=target;
-                    else scores.Add(new JObject{["Value1"]=def.ScoreId,["Value2"]=target});
+                    if(existing==null)scores.Add(new JObject{["Value1"]=def.ScoreId,["Value2"]=target});
                 }else if(item.Unlock){
                     if(!completed.Any(t=>t.Type==JTokenType.String && (string)t==def.Id))completed.Add(def.Id);
                 }else{

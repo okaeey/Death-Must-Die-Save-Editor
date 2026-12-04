@@ -5,7 +5,7 @@ if(!$Output){$Output=Join-Path $root 'out'}
 & "$PSScriptRoot\build.ps1" -Output $Output
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$archive=Join-Path $Output 'DeathWorkshop-1.0.2-Windows.zip'
+$archive=Join-Path $Output 'DeathWorkshop-1.0.3-Windows.zip'
 $tmp=$archive+'.'+[Guid]::NewGuid().ToString('N')+'.pending'
 $files=[ordered]@{
     'DeathWorkshop.exe'="$Output\DeathWorkshop.exe"
@@ -38,6 +38,6 @@ try{
     }finally{$z.Dispose()}
     if(Test-Path -LiteralPath $archive){[IO.File]::Replace($tmp,$archive,[System.Management.Automation.Language.NullString]::Value)}else{[IO.File]::Move($tmp,$archive)}
     $hash=(Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
-    "$hash  $([IO.Path]::GetFileName($archive))" | Set-Content -Encoding ascii -LiteralPath ($archive+'.sha256')
+    [IO.File]::WriteAllText($archive+'.sha256', "$hash  $([IO.Path]::GetFileName($archive))`n", [Text.ASCIIEncoding]::new())
     Write-Output "$hash  $archive"
 }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp}}

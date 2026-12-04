@@ -1,6 +1,6 @@
-# Death Workshop
+# Death Must Die Save Editor
 
-Death Workshop **1.0.2** is a standalone item, gold, and achievement editor for **Death Must Die** on Windows.
+**Death Workshop 1.0.3** is a standalone item, gold, and achievement save editor for **Death Must Die** on Windows (executable: `DeathWorkshop.exe`).
 
 ## Before you use it
 
@@ -27,9 +27,9 @@ Always keep the game closed while saving changes. If Steam Cloud ever reports a 
 
 ## Download & get started
 
-1. Download **DeathWorkshop-1.0.2-Windows.zip** from the repository's **Releases** page.
+1. Download **DeathWorkshop-1.0.3-Windows.zip** from the repository's **Releases** page.
 2. Extract **all files** into one folder (keep `DeathWorkshop.exe`, `DeathWorkshop.exe.config`, and `Newtonsoft.Json.dll` side by side).
-3. Double-click **DeathWorkshop.exe** to launch.
+3. Double-click **DeathWorkshop.exe** to launch. Because the app is not digitally signed, Windows SmartScreen may show a warning on first launch — click **More info** → **Run anyway** if you downloaded it from this repository's **Releases** page.
 
 Death Workshop requires **.NET Framework 4.8** (already included with Windows 10 and 11) and the supported Steam installation of Death Must Die. It runs completely offline with no account, installation wizard, or coding tools required.
 
@@ -39,21 +39,23 @@ Death Workshop requires **.NET Framework 4.8** (already included with Windows 10
 When you first open Death Workshop, it looks for your Steam installation and save slots automatically. Pick the save slot you want to edit and click **Open profile**. You can switch save slots or browse for folders manually anytime with **Game & saves…**.
 
 ### 2. Create or edit items
-- **Create a new item:** Click **Generate item…**, pick an item base, rarity, and tier, then choose an open backpack or stash location for it.
-- **Edit an existing item:** Pick a location from the **Locations** panel on the left and double-click any item to edit it. Some unique items use fixed templates — where offered, use **Duplicate / template…** to make an editable copy.
-- **Add or edit modifiers:** Use **Add modifiers** to search and filter effects. Badges show which modifiers are already **✓ Added**, apply a **Debuff**, or currently have **No effect** in this game version. Hover any `ⓘ` icon for plain-English tips, check the live preview, and click **Add modifier**. Switch to **Current modifiers** to adjust or remove bonuses already on the item.
-- **Optional experimental values:** Expand **Advanced modifier settings** to adjust rounding, tooltip highlighting, or turn on **Allow experimental values** for higher limits during the current session (this resets to off whenever you reopen Death Workshop).
-- **Reuse builds as presets:** Use **Save preset** inside the item editor to export an item build, and **Open preset…** on the main screen to load it again later.
+- **Create a new item:** Click **Generate item…**, pick an item base, rarity, and tier, click **Choose destination…**, pick an open backpack or stash location, and click **Add to inventory draft**.
+- **Edit an existing item:** Pick a location from the **Locations** panel on the left, double-click any item (or click **Edit item…**), adjust its stats, and click **Save item changes**.
+- **Customize a fixed unique item:** True unique items use fixed game templates and cannot be edited directly. Where a compatible base exists, click **Create editable copy…** when viewing the unique (or use **Duplicate / template…** and click **Use editable base**) to start a customizable copy, then place it with **Choose destination…** → **Add to inventory draft**.
+- **Add or edit modifiers:** Use **Add modifiers** to search and filter effects. Badges show which modifiers are already **✓ Added**, apply a **Debuff**, are **Duplicate** table entries, or have **No effect** in this game version (no-effect and duplicate entries are hidden by default and can be shown by unchecking **Hide no-effect & duplicates**). Hover any `ⓘ` icon for plain-English tips, check the live preview, and click **Add modifier**. Switch to **Current modifiers** to adjust (**Update modifier**) or remove bonuses already on the item.
+- **Optional experimental values:** Check **Advanced modifier settings** to adjust rounding, tooltip highlighting, or turn on **Allow experimental values** for higher limits during the current session (this resets to off whenever you reopen Death Workshop).
+- **Reuse builds as presets:** Use **Save preset…** inside the item editor to export an item build, and **Open preset…** on the main screen to load it again later.
 
 ### 3. Edit Gold & achievements
 Click **Gold & achievements…** on the main toolbar to edit your profile's gold or unlock/lock achievements:
 - **Gold:** Enter the amount you want (or turn on session-only experimental values for a higher cap).
-- **Achievements:** Search or filter by category/status and check or uncheck any achievement, or use **Unlock all** and **Revert changes**.
+- **Achievements:** Search or filter by category/status and check or uncheck any achievement, or use **Unlock all** and **Revert achievements**.
+- Click **Apply to draft** to keep your Gold and achievement edits in your draft.
 - **Important Steam note:** **Unlocking** an achievement here will automatically sync and unlock it on Steam the next time you load this save while connected to Steam. **Unchecking** an achievement only updates your local save (resetting progress to `0` for score-based achievements and removing any linked Lobby trophy) — it will **not** remove achievements that are already unlocked on Steam.
 
 ### 4. Save changes & restore backups
 - **Save your draft:** All item, gold, and achievement edits stay in a draft until you save. Close **Death Must Die**, click **Review & save…**, check the color-coded summary of what will change, and click **Back up & save**.
-- **Restore a backup:** Death Workshop saves a verified backup before every write. To undo a change, close the game, click **Backups…**, select the snapshot and save slot you want, and click **Restore slot**.
+- **Restore a backup:** Death Workshop saves a verified backup before every write. To undo a change, close the game, click **Backups…**, select the snapshot and save slot you want, and click **Restore slot…**.
 
 ## Testing & limitations
 

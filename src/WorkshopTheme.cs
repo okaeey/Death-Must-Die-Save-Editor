@@ -53,25 +53,26 @@ namespace DeathWorkshop
             if((e.State&DrawItemState.Focus)!=0)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(e.Bounds,-2,-2),UI.Ink,surface);
         }
 
-        internal static int MeasureCatalogBadgesWidth(bool added,bool debuff,bool noEffect=false)
+        internal static int MeasureCatalogBadgesWidth(bool added,bool debuff,bool noEffect=false,bool duplicate=false)
         {
             int width=6;
             if(added)width+=MeasurePillWidth("\u2713 Added")+4;
             if(debuff)width+=MeasurePillWidth("Debuff")+4;
+            if(duplicate)width+=MeasurePillWidth("Duplicate")+4;
             if(noEffect)width+=MeasurePillWidth("No effect")+4;
             return width;
         }
         static int MeasurePillWidth(string text)=>
             TextRenderer.MeasureText(text,UI.Small,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix).Width+12;
 
-        internal static void DrawCatalogStat(ListBox box,DrawItemEventArgs e,string label,bool added,bool debuff,bool noEffect=false)
+        internal static void DrawCatalogStat(ListBox box,DrawItemEventArgs e,string label,bool added,bool debuff,bool noEffect=false,bool duplicate=false)
         {
             bool hc=SystemInformation.HighContrast;
             bool selected=(e.State&DrawItemState.Selected)!=0;
             Color surface=hc?(selected?SystemColors.Highlight:SystemColors.Window)
                 :!box.Enabled?DisabledSurface:selected?Color.FromArgb(81,65,46):Surface;
             Color ink=hc?(selected?SystemColors.HighlightText:SystemColors.WindowText)
-                :!box.Enabled?DisabledInk:debuff?Error:noEffect?DisabledInk:UI.Ink;
+                :!box.Enabled?DisabledInk:debuff?Error:(noEffect||duplicate)?DisabledInk:UI.Ink;
             using(var fill=new SolidBrush(surface))e.Graphics.FillRectangle(fill,e.Bounds);
             if(e.Index<0 || string.IsNullOrEmpty(label))return;
             int right=e.Bounds.Right-6;
@@ -92,6 +93,7 @@ namespace DeathWorkshop
             }
             if(added)DrawPill("\u2713 Added",AddedSurface,AddedEdge,Success);
             if(debuff)DrawPill("Debuff",DebuffSurface,DebuffEdge,Error);
+            if(duplicate)DrawPill("Duplicate",NoEffectSurface,NoEffectEdge,DisabledInk);
             if(noEffect)DrawPill("No effect",NoEffectSurface,NoEffectEdge,DisabledInk);
             var textRect=new Rectangle(e.Bounds.Left+6,e.Bounds.Top,Math.Max(20,right-(e.Bounds.Left+6)-4),e.Bounds.Height);
             TextRenderer.DrawText(e.Graphics,label,e.Font,textRect,ink,
@@ -168,20 +170,24 @@ namespace DeathWorkshop
             e.Graphics.Clear(surface);
             using(var pen=new Pen(edge))e.Graphics.DrawRectangle(pen,0,0,Width-1,Height-1);
             if(Focused && ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(ClientRectangle,-4,-4),ink,surface);
-            TextRenderer.DrawText(e.Graphics,Text,Font,Rectangle.Inflate(ClientRectangle,-5,-2),ink,
-                TextFormatFlags.SingleLine|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis);
+            bool leftAligned=TextAlign==ContentAlignment.TopLeft || TextAlign==ContentAlignment.MiddleLeft || TextAlign==ContentAlignment.BottomLeft;
+            var textBounds=leftAligned?Rectangle.Inflate(ClientRectangle,-10,-2):Rectangle.Inflate(ClientRectangle,-5,-2);
+            var alignFlags=leftAligned?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter;
+            TextRenderer.DrawText(e.Graphics,Text,Font,textBounds,ink,
+                TextFormatFlags.SingleLine|alignFlags|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis);
         }
     }
 
     internal sealed class WorkshopCheckBox : CheckBox
     {
+        internal WorkshopCheckBox(){UseMnemonic=false;}
         public override Size GetPreferredSize(Size proposedSize)
         {
             var size=base.GetPreferredSize(proposedSize);
             if(SystemInformation.HighContrast)return size;
-            var textSize=TextRenderer.MeasureText(Text,Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
-            int minW=(int)Math.Ceiling(16*Math.Max(1f,DeviceDpi/96f))+textSize.Width+6;
-            return new Size(Math.Max(size.Width,minW),size.Height);
+            var textSize=TextRenderer.MeasureText(Text,Font,new Size(int.MaxValue,int.MaxValue),TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+            int minW=(int)Math.Ceiling(16*Math.Max(1f,DeviceDpi/96f))+textSize.Width+3;
+            return new Size(minW,size.Height);
         }
         protected override void OnPaint(PaintEventArgs e)
         {

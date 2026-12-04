@@ -37,8 +37,8 @@ namespace DeathWorkshop
         {
             int authored=SupportedExamples(tier).DefaultIfEmpty(1).Max();
             if(AuthoredOnly)return authored;
-            if(FixedComponents && Special)return experimental?NumericPolicy.PriceBound(tier,0,Cost[tier],Gold):Math.Max(4096,authored);
             int covered=Math.Max(1,Math.Max(authored,Special?0:Peak(tier)));
+            if(FixedComponents)return experimental?Math.Max(covered,NumericPolicy.PriceBound(tier,0,Cost[tier],Gold)):Math.Max(4096,covered);
             // The 1.0 Unity fixtures already exercised four times the tier budget for global damage.
             if(Code=="d%")covered=Math.Max(covered,4*Peak(tier));
             double bound=experimental?Policy.Experimental:Policy.Extended;
@@ -167,6 +167,15 @@ namespace DeathWorkshop
                         stat.Simple=true;
                 }
                 if(stat.Simple){ stat.Amount=Number(r[131]); stat.Step=stat.Amount*Number(r[132]); }
+                else if(!stat.Special && grows.Length==1 && grows[0]<=197 && r[200]==""){
+                    int i=grows[0];string param=r[i-2];double val=Number(r[i-1]);
+                    if(val>0 && ((stat.Ability=="dmg_vs" && param=="per") ||
+                        (stat.Ability=="sc" && ((stat.Pass=="mult" && param=="per" && (stat.Target=="pow" || stat.Target=="vlc")) ||
+                            (stat.Pass=="base" && param=="val" && (stat.Target=="cnt" || stat.Target=="mvm"))) &&
+                            stat.Code!="LeatherBelt1" && stat.Code!="LeatherBelt2"))){
+                        stat.Simple=true;stat.Parameter=param;stat.Amount=stat.Step=val;
+                    }
+                }
                 // Only expand a named effect when its growing parameter(s) belong to a reviewed handler.
                 if(stat.Special && grows.Length==1 && grows[0]<=197 && Number(r[grows[0]-1])>0){
                     int i=grows[0];string param=r[i-2];
@@ -315,6 +324,19 @@ namespace DeathWorkshop
                     case "v%-":
                         stat.SpecialScaleKind="velocity_interval";
                         stat.ScaleAmount=stat.ScaleStep=Math.Abs(growing[1].rate);return;
+                }
+                return;
+            }
+            if(growing.Count==1 && !stat.Special){
+                double r0=Math.Abs(growing[0].rate);
+                switch(stat.Code){
+                    case "dchg": stat.SpecialScaleKind="dash_charges";stat.ScaleAmount=stat.ScaleStep=r0;return;
+                    case "LeatherBelt1": stat.SpecialScaleKind="leather_damage";stat.ScaleAmount=stat.ScaleStep=r0;return;
+                    case "LeatherBelt2": stat.SpecialScaleKind="leather_health";stat.ScaleAmount=stat.ScaleStep=r0;return;
+                    case "AncientHieroglyph1": case "AncientHieroglyph2": case "AncientHieroglyph3":
+                        stat.SpecialScaleKind="hieroglyph_charge";stat.ScaleAmount=stat.ScaleStep=r0;return;
+                    case "TheCode": case "enemhp%": case "enemhp%-": case "thr%_e": case "thr%_e-": case "-thr%_e":
+                        stat.SpecialScaleKind="monster_curse";stat.ScaleAmount=stat.ScaleStep=r0;return;
                 }
                 return;
             }
@@ -520,11 +542,17 @@ namespace DeathWorkshop
                 ["IsUnique"]=b.Unique,["SubtypeCode"]=b.Code+(b.Unique?"_subtype":""),["IconVariant"]=b.Icon,["DropVariant"]=b.Drop,
                 ["Affixes"]=aff,["WasOwnedByPlayer"]=true};
         }
+        internal bool CanCreateEditableCopy(BaseItem b)
+        {
+            return b!=null && b.Unique && !string.IsNullOrEmpty(b.OrdinaryBase) &&
+                Bases.TryGetValue(b.OrdinaryBase,out var ordinary) && ordinary.Type==b.Type && !ordinary.Unique;
+        }
         internal JObject EditableCopy(JObject unique)
         {
             var template=Bases[(string)unique["SubtypeCode"]];
-            Data.Require(template.Unique && !string.IsNullOrEmpty(template.OrdinaryBase) && Bases.TryGetValue(template.OrdinaryBase,out _),"No ordinary base is listed for this unique.");
-            var b=Bases[template.OrdinaryBase];Data.Require(b.Type==template.Type && !b.Unique,"The ordinary base is incompatible.");
+            BaseItem b=null;
+            Data.Require(template.Unique && !string.IsNullOrEmpty(template.OrdinaryBase) && Bases.TryGetValue(template.OrdinaryBase,out b),"No ordinary base is listed for this unique.");
+            Data.Require(b.Type==template.Type && !b.Unique,"The ordinary base is incompatible.");
             var copy=Create(b);copy["Rarity"]=template.Rarity;copy["TierIndex"]=template.Tier;copy["Affixes"]=template.Fixed.DeepClone();
             return copy;
         }

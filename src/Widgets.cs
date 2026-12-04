@@ -12,8 +12,14 @@ namespace DeathWorkshop
         internal static Color Paper=>SystemInformation.HighContrast?SystemColors.Window:Color.FromArgb(26,28,32);
         internal static readonly Font Section=new Font("Segoe UI Semibold",12);
         internal static readonly Font Body=new Font("Segoe UI",10),Title=new Font("Georgia",19),Small=new Font("Segoe UI",9);
+        static readonly Lazy<Icon> AppIcon=new Lazy<Icon>(()=>{
+            try{
+                var path=Application.ExecutablePath;
+                return !string.IsNullOrEmpty(path) && System.IO.File.Exists(path)?Icon.ExtractAssociatedIcon(path):null;
+            }catch{return null;}
+        });
         internal static FlowLayoutPanel Bar()=>new FlowLayoutPanel {AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Fill,WrapContents=true,Padding=new Padding(2),Margin=Padding.Empty};
-        internal static Label Label(string text)=>new Label{Text=text,AutoSize=true,Margin=new Padding(5,9,7,4),ForeColor=Ink};
+        internal static Label Label(string text,bool mnemonic=false)=>new Label{Text=text,AutoSize=true,UseMnemonic=mnemonic,Margin=new Padding(5,9,7,4),ForeColor=Ink};
         internal static ComboBox Choose(int width)
         {
             var box=new WorkshopComboBox {Width=width,DropDownStyle=ComboBoxStyle.DropDownList,IntegralHeight=false,DropDownHeight=340,Margin=new Padding(4)};
@@ -24,7 +30,7 @@ namespace DeathWorkshop
             }
             return box;
         }
-        internal static Label Heading(string text)=>new Label{Text=text,AutoSize=true,Font=Section,
+        internal static Label Heading(string text)=>new Label{Text=text,AutoSize=true,UseMnemonic=false,Font=Section,
             Margin=new Padding(4,4,4,7),ForeColor=Pine};
         internal static HelpBadge HelpBadge(string title,string text)=>new HelpBadge(title,text);
         internal static Control Search(string name,TextBox search)
@@ -39,7 +45,7 @@ namespace DeathWorkshop
             clear.Enabled=search.TextLength>0;
             search.TextChanged+=(s,e)=>clear.Enabled=search.TextLength>0;
             search.Dock=DockStyle.Fill;search.Margin=new Padding(4,6,4,4);
-            line.Controls.Add(Label(name),0,0);line.Controls.Add(search,1,0);line.Controls.Add(clear,2,0);
+            line.Controls.Add(Label(name,mnemonic:true),0,0);line.Controls.Add(search,1,0);line.Controls.Add(clear,2,0);
             return line;
         }
         internal static Button Button(string text,Action action,bool primary=false,bool destructive=false)
@@ -59,8 +65,42 @@ namespace DeathWorkshop
         {
             int i=panel.RowStyles.Count;panel.RowCount=i+1;panel.RowStyles.Add(new RowStyle(fill?SizeType.Percent:SizeType.AutoSize,fill?100:0));panel.Controls.Add(c,0,i);
         }
+        internal static Size ClampClientSize(int w,int h,Rectangle area,Size chrome)
+        {
+            int maxW=Math.Max(320,area.Width-Math.Max(16,chrome.Width)-16);
+            int maxH=Math.Max(200,area.Height-Math.Max(39,chrome.Height)-16);
+            return new Size(Math.Min(w,maxW),Math.Min(h,maxH));
+        }
+        internal static Size ClampMinimum(int w,int h,Rectangle? workingArea=null)
+        {
+            var area=workingArea??Screen.FromPoint(Cursor.Position).WorkingArea;
+            return new Size(Math.Max(240,Math.Min(w,area.Width-16)),Math.Max(180,Math.Min(h,area.Height-16)));
+        }
+        internal static void ClampToScreen(Form f)
+        {
+            var area=Screen.FromControl(f).WorkingArea;
+            if(f.MinimumSize.Width>0 || f.MinimumSize.Height>0){
+                var min=ClampMinimum(f.MinimumSize.Width,f.MinimumSize.Height,area);
+                if(f.MinimumSize!=min)f.MinimumSize=min;
+            }
+            var chrome=new Size(Math.Max(16,f.Width-f.ClientSize.Width),Math.Max(39,f.Height-f.ClientSize.Height));
+            var clamped=ClampClientSize(f.ClientSize.Width,f.ClientSize.Height,area,chrome);
+            if(clamped!=f.ClientSize)f.ClientSize=clamped;
+        }
         internal static void Style(Form f,string title,int w,int h)
-        {f.Text=title;f.Font=Body;f.BackColor=Paper;f.ForeColor=Ink;f.AutoScaleMode=AutoScaleMode.Dpi;f.StartPosition=FormStartPosition.CenterScreen;f.AutoScaleDimensions=new SizeF(96,96);f.ClientSize=new Size(w,h);f.MinimumSize=new Size(Math.Min(w,730),Math.Min(h,500));f.ControlAdded+=(s,e)=>ThemeTree(e.Control);}
+        {
+            f.Text=title;f.Font=Body;f.BackColor=Paper;f.ForeColor=Ink;f.AutoScaleMode=AutoScaleMode.Dpi;
+            f.StartPosition=FormStartPosition.CenterScreen;f.AutoScaleDimensions=new SizeF(96,96);
+            var icon=AppIcon.Value;if(icon!=null)f.Icon=icon;
+            var area=Screen.FromPoint(Cursor.Position).WorkingArea;
+            f.ClientSize=new Size(w,h);
+            var chrome=new Size(Math.Max(16,f.Width-f.ClientSize.Width),Math.Max(39,f.Height-f.ClientSize.Height));
+            var clamped=ClampClientSize(w,h,area,chrome);
+            if(clamped!=f.ClientSize)f.ClientSize=clamped;
+            f.MinimumSize=ClampMinimum(Math.Min(w,730),Math.Min(h,500),area);
+            f.Load+=(s,e)=>ClampToScreen(f);
+            f.ControlAdded+=(s,e)=>ThemeTree(e.Control);
+        }
         internal static TextBox TextView()=>new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BackColor=WorkshopTheme.Surface,ForeColor=Ink,BorderStyle=BorderStyle.FixedSingle};
         internal static void View(IWin32Window owner,string title,string text)
         {

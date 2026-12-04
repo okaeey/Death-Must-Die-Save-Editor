@@ -26,6 +26,7 @@ namespace DeathWorkshop
             int e=AfterName(english,table+"_en");
             Data.Require(ReadText(english,ref e)=="en","Missing English locale.");
             e+=12; // Serialized shared-table PPtr.
+            Data.Require(e>=0 && e<=english.Length,"Truncated localization table.");
             SkipMetadata(english,ref e);
             var values=Entries(english,ref e);
             var result=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -45,7 +46,9 @@ namespace DeathWorkshop
             int count=ReadInt(b,ref pos);Data.Require(count>=0 && count<=20000,"Invalid localization entry count.");
             var result=new Dictionary<long,string>();
             for(int i=0;i<count;i++){
+                Data.Require(pos>=0 && pos<=b.Length-8,"Truncated localization entry.");
                 long id=BitConverter.ToInt64(b,pos);pos+=8;
+                Data.Require(!result.ContainsKey(id),"Duplicate localization entry ID.");
                 result.Add(id,ReadText(b,ref pos));SkipMetadata(b,ref pos);
             }
             return result;
@@ -60,23 +63,29 @@ namespace DeathWorkshop
             string value=Data.Utf8.GetString(b,pos,length);pos=Align(pos+length,4);return value;
         }
         static int Align(int i,int n)=>(i+n-1)&~(n-1);
-        static int ReadInt(byte[] b,ref int pos){int v=BitConverter.ToInt32(b,pos);pos+=4;return v;}
+        static int ReadInt(byte[] b,ref int pos){Data.Require(pos>=0 && pos<=b.Length-4,"Truncated localization integer.");int v=BitConverter.ToInt32(b,pos);pos+=4;return v;}
         static int Big(byte[] b,ref int pos,int n)
         {
-            int value=0;for(int i=0;i<n;i++)value=checked(value*256+b[pos++]);return value;
+            Data.Require(n>=0 && pos>=0 && pos<=b.Length-n,"Truncated UnityFS header.");
+            int value=0;
+            try{for(int i=0;i<n;i++)value=checked(value*256+b[pos++]);}
+            catch(OverflowException){throw new InvalidDataException("UnityFS header value overflow.");}
+            return value;
         }
-        static int EndString(byte[] b,int p){int end=Array.IndexOf(b,(byte)0,p);Data.Require(end>=0,"Incomplete UnityFS header.");return end+1;}
+        static int EndString(byte[] b,int p){Data.Require(p>=0 && p<b.Length,"Incomplete UnityFS header.");int end=Array.IndexOf(b,(byte)0,p);Data.Require(end>=0,"Incomplete UnityFS header.");return end+1;}
         static byte[] Unpack(string path)
         {
             byte[] b=Data.LimitedRead(path,MaxBundle);
-            Data.Require(Encoding.ASCII.GetString(b,0,7)=="UnityFS","Unsupported localization archive.");
+            Data.Require(b.Length>=16 && Encoding.ASCII.GetString(b,0,7)=="UnityFS","Unsupported localization archive.");
             int pos=8;Data.Require(Big(b,ref pos,4)==8,"Unsupported UnityFS version.");
             pos=EndString(b,EndString(b,pos))+8;
+            Data.Require(pos>=0 && pos<=b.Length-12,"Incomplete UnityFS header.");
             int compressed=Big(b,ref pos,4),size=Big(b,ref pos,4),flags=Big(b,ref pos,4);
-            pos=Align(pos,16);Data.Require((flags&0x80)==0,"Unexpected UnityFS directory placement.");
+            pos=Align(pos,16);Data.Require(pos>=0 && pos<=b.Length && (flags&0x80)==0,"Unexpected UnityFS directory placement.");
             byte[] blocks=Decode(b,pos,compressed,size,flags&63);pos+=compressed;if((flags&512)!=0)pos=Align(pos,16);
+            Data.Require(blocks.Length>=20,"Incomplete UnityFS block table.");
             int cur=16,count=Big(blocks,ref cur,4);
-            Data.Require(count>=0 && count<=1024,"Invalid UnityFS block count.");
+            Data.Require(count>=0 && count<=1024 && count*10<=blocks.Length-cur,"Invalid UnityFS block count.");
             using(var stream=new MemoryStream()){
                 for(int i=0;i<count;i++){
                     int plain=Big(blocks,ref cur,4),z=Big(blocks,ref cur,4),codec=Big(blocks,ref cur,2)&63;

@@ -57,15 +57,26 @@ namespace DeathWorkshop
             return (mantissa.StartsWith("-")?"-":"")+significant+"e"+exponent.ToString(CultureInfo.InvariantCulture);
         }
         internal static JArray Array(JToken obj,string key)
-        { return obj[key] as JArray ?? throw new InvalidDataException("Missing array: "+key); }
+        { return obj is JObject o && o[key] is JArray a ? a : throw new InvalidDataException("Missing array: "+key); }
         internal static string String(JToken obj,string key)
-        { Require(obj[key]?.Type==JTokenType.String,"Missing text: "+key); return (string)obj[key]; }
+        { Require(obj is JObject o && o[key]?.Type==JTokenType.String,"Missing text: "+key); return (string)((JObject)obj)[key]; }
         internal static bool Flag(JToken obj,string key)
-        { Require(obj[key]?.Type==JTokenType.Boolean,"Missing true/false field: "+key); return (bool)obj[key]; }
+        { Require(obj is JObject o && o[key]?.Type==JTokenType.Boolean,"Missing true/false field: "+key); return (bool)((JObject)obj)[key]; }
         internal static int Integer(JToken obj,string key)
-        { Require(obj[key]?.Type==JTokenType.Integer,"Expected whole number: "+key); return checked((int)obj[key]); }
+        {
+            Require(obj is JObject o && o[key]?.Type==JTokenType.Integer,"Expected whole number: "+key);
+            long value;
+            try{value=(long)((JObject)obj)[key];}
+            catch(OverflowException){throw new InvalidDataException("Whole number out of range: "+key);}
+            Require(value>=int.MinValue && value<=int.MaxValue,"Whole number out of range: "+key);
+            return (int)value;
+        }
         internal static ulong Id(JToken obj)
-        { Require(obj?["_value"]?.Type==JTokenType.Integer,"Missing inventory ID."); return checked((ulong)obj["_value"]); }
+        {
+            Require(obj is JObject o && o["_value"]?.Type==JTokenType.Integer,"Missing inventory ID.");
+            try{return checked((ulong)((JObject)obj)["_value"]);}
+            catch(OverflowException){throw new InvalidDataException("Inventory ID out of range.");}
+        }
         internal static JObject IdObject(ulong id) => new JObject {["_value"]=id};
         internal static string Json(JToken token) => token.ToString(Formatting.None);
         internal static JObject Copy(JObject o) => (JObject)o.DeepClone();

@@ -1,4 +1,4 @@
-# Build Death Workshop 1.0.2
+# Build Death Workshop 1.0.3
 
 ## Requirements
 
@@ -13,7 +13,7 @@ Run these commands from the repository root (or extracted source directory):
 .\scripts\package.ps1
 ```
 
-The default output directory is `out`. The build creates **DeathWorkshop.exe**, its configuration file, and the Json.NET DLL. Packaging creates **DeathWorkshop-1.0.2-Windows.zip** with those 3 runtime files plus `README.md`, `LICENSE`, and `THIRD-PARTY-NOTICES.txt` (6 files total), along with a companion `.sha256` checksum file.
+The default output directory is `out`. The build creates **DeathWorkshop.exe**, its configuration file, and the Json.NET DLL. Packaging creates **DeathWorkshop-1.0.3-Windows.zip** with those 3 runtime files plus `README.md`, `LICENSE`, and `THIRD-PARTY-NOTICES.txt` (6 files total), along with a companion `.sha256` checksum file.
 
 Both scripts accept `-Output` to choose an output directory. A different .NET 8 SDK can be used for compilation with the reviewed DLL supplied to `scripts\build.ps1` via `-JsonAssembly`. See [scripts/dependencies.json](../scripts/dependencies.json) for the expected version and hash. Use the specified SDK when comparing builds byte for byte.
 

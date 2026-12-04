@@ -13,7 +13,11 @@ namespace DeathWorkshop
         readonly SaveDocument doc;
         readonly Func<IWin32Window,bool> confirmExperimental;
         readonly Action experimentalChanged;
+        internal Func<IWin32Window,string,string,bool> ConfirmPrompt=UI.Confirm;
+        readonly int dialogOpeningGold;
+        readonly Dictionary<string,bool> dialogOpeningUnlocked=new Dictionary<string,bool>(StringComparer.Ordinal);
         readonly Dictionary<string,bool> draftUnlocked=new Dictionary<string,bool>(StringComparer.Ordinal);
+        readonly HashSet<string> pinnedInView=new HashSet<string>(StringComparer.Ordinal);
         readonly TextBox goldInput=new TextBox{Width=148,Margin=new Padding(4,6,6,4)};
         readonly Label savedGoldLabel=UI.Label(""), goldRangeLabel=UI.Label(""), goldErrorLabel=UI.Label("");
         readonly CheckBox experimental=new WorkshopCheckBox{Text="Allow experimental values",AutoSize=true,Margin=new Padding(12,5,0,2)};
@@ -32,13 +36,18 @@ namespace DeathWorkshop
             db=catalog;doc=document;
             this.confirmExperimental=confirmExperimental??Workshop.ConfirmExperimental;
             this.experimentalChanged=experimentalChanged;
-            foreach(var def in db.Achievements)draftUnlocked[def.Id]=doc.IsAchievementUnlocked(def);
+            dialogOpeningGold=doc.Gold;
+            foreach(var def in db.Achievements){
+                bool unlocked=doc.IsAchievementUnlocked(def);
+                draftUnlocked[def.Id]=unlocked;
+                dialogOpeningUnlocked[def.Id]=unlocked;
+            }
 
             UI.Style(this,"Gold & achievements",1040,740);
-            MinimumSize=new Size(800,580);
+            MinimumSize=UI.ClampMinimum(800,540);
             var root=UI.Stack();root.AutoScroll=false;Controls.Add(root);
 
-            var title=UI.Label("Gold & achievements");title.UseMnemonic=false;title.Font=UI.Title;root.Row(title);
+            var title=UI.Label("Gold & achievements");title.Font=UI.Title;root.Row(title);
 
             // Gold section
             root.Row(UI.Heading("Gold"));
@@ -46,7 +55,7 @@ namespace DeathWorkshop
             goldInput.AccessibleName="Profile gold";
             revertGold=UI.Button("Revert gold",RevertGoldInput);
             savedGoldLabel.ForeColor=WorkshopTheme.Secondary;
-            goldRow.Controls.AddRange(new Control[]{UI.Label("Gold"),goldInput,revertGold,savedGoldLabel});
+            goldRow.Controls.AddRange(new Control[]{UI.Label("Amount"),goldInput,revertGold,savedGoldLabel});
             root.Row(goldRow);
 
             var rangeRow=UI.Bar();
@@ -93,7 +102,7 @@ namespace DeathWorkshop
 
             var batchBar=UI.Bar();
             unlockAll=UI.Button("Unlock all",UnlockAllRows);
-            revertAchievements=UI.Button("Revert changes",RevertAllAchievements);
+            revertAchievements=UI.Button("Revert achievements",RevertAllAchievements);
             batchBar.Controls.AddRange(new Control[]{unlockAll,revertAchievements});
             root.Row(batchBar);
 
@@ -103,7 +112,6 @@ namespace DeathWorkshop
             warningLabel=UI.Label(
                 "Unlocking achievements here will automatically sync and unlock them on Steam the next time you load this save while connected to Steam.\r\n"+
                 "Unchecking an achievement only updates this local save (resetting progress to 0 for score-based achievements and removing linked Lobby trophies). It will not remove achievements already unlocked on Steam.");
-            warningLabel.UseMnemonic=false;
             warningLabel.ForeColor=UI.Pine;
             warningLabel.BackColor=WorkshopTheme.Surface;
             warningLabel.Margin=Padding.Empty;
@@ -112,10 +120,9 @@ namespace DeathWorkshop
 
             // Bottom action bar
             var footer=UI.Bar();
-            stageButton=UI.Button("Stage changes",Accept,true);
+            stageButton=UI.Button("Apply to draft",Accept,true);
             var cancel=UI.Button("Cancel",Close);
             var note=UI.Label("Changes stay in your draft until you save them in Review & save.");
-            note.UseMnemonic=false;
             note.ForeColor=WorkshopTheme.Secondary;
             footer.Controls.AddRange(new Control[]{stageButton,cancel,note});
             CancelButton=cancel;
@@ -131,9 +138,14 @@ namespace DeathWorkshop
                 }
             };
             experimental.CheckedChanged+=OnExperimentalChanged;
-            searchBox.TextChanged+=(s,e)=>RefreshTable();
-            categoryFilter.SelectedIndexChanged+=(s,e)=>RefreshTable();
-            statusFilter.SelectedIndexChanged+=(s,e)=>RefreshTable();
+            searchBox.TextChanged+=(s,e)=>{pinnedInView.Clear();RefreshTable();};
+            categoryFilter.SelectedIndexChanged+=(s,e)=>{pinnedInView.Clear();RefreshTable();};
+            statusFilter.SelectedIndexChanged+=(s,e)=>{pinnedInView.Clear();RefreshTable();};
+            FormClosing+=(s,e)=>{
+                if(DialogResult!=DialogResult.OK && HasDialogEdits && e.CloseReason==CloseReason.UserClosing){
+                    if(!ConfirmPrompt(this,"Discard your unsaved edits in Gold & achievements?","Discard changes"))e.Cancel=true;
+                }
+            };
             root.SizeChanged+=(s,e)=>{
                 int maxW=Math.Max(320,root.ClientSize.Width-48);
                 warningLabel.MaximumSize=new Size(maxW,0);
@@ -155,6 +167,21 @@ namespace DeathWorkshop
             updatingGold=true;goldInput.Text=doc.Gold.ToString("N0",CultureInfo.InvariantCulture);updatingGold=false;
             RefreshGoldStatus();
             RefreshAchievementSummary();
+        }
+
+        bool HasDialogEdits
+        {
+            get{
+                if(!TryParseGold(goldInput.Text,out int parsed) || parsed!=dialogOpeningGold)return true;
+                return db.Achievements.Any(a=>draftUnlocked[a.Id]!=dialogOpeningUnlocked[a.Id]);
+            }
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg,Keys keys)
+        {
+            if(keys==(Keys.Control|Keys.F)){searchBox.Focus();searchBox.SelectAll();return true;}
+            if(keys==Keys.Escape && searchBox.Focused && searchBox.TextLength>0){searchBox.Clear();return true;}
+            return base.ProcessCmdKey(ref msg,keys);
         }
 
         sealed class CategoryOption
@@ -203,6 +230,7 @@ namespace DeathWorkshop
             bool valid=IsGoldValid(out int parsed,out string error);
             goldErrorLabel.Text=error??"";
             goldErrorLabel.Visible=!valid;
+            stageButton.Enabled=valid;
             string savedText="Saved: "+doc.OpeningGold.ToString("N0",CultureInfo.InvariantCulture);
             if(valid && parsed!=doc.OpeningGold){
                 long delta=(long)parsed-doc.OpeningGold;
@@ -255,7 +283,7 @@ namespace DeathWorkshop
             bool desired=draftUnlocked[def.Id];
             if(!def.IsScoreBased){
                 if(desired!=opening)return opening?"Unlocked \u2192 Locked":"Locked \u2192 Unlocked";
-                return desired?"Completed":"Locked";
+                return desired?"Unlocked":"Locked";
             }
             int openScore=doc.OpeningAchievementScore(def);
             int curScore=DraftScore(def);
@@ -275,6 +303,7 @@ namespace DeathWorkshop
 
         bool MatchesFilters(AchievementDef def)
         {
+            if(pinnedInView.Contains(def.Id))return true;
             if(categoryFilter.SelectedItem is CategoryOption cat && cat.Code!=null && def.Category!=cat.Code)return false;
             string status=statusFilter.SelectedItem as string??"All";
             bool unlocked=draftUnlocked[def.Id];
@@ -294,6 +323,7 @@ namespace DeathWorkshop
         {
             if(!table.IsHandleCreated){RefreshAchievementSummary();return;}
             string selectedId=table.SelectedItems.Count==1?(table.SelectedItems[0].Tag as AchievementDef)?.Id:null;
+            int topIndex=table.TopItem?.Index??-1;
             populating=true;
             table.BeginUpdate();
             try{
@@ -315,6 +345,7 @@ namespace DeathWorkshop
                     table.Items.Add(item);
                     if(selectedId!=null && def.Id==selectedId)item.Selected=true;
                 }
+                if(topIndex>=0 && table.Items.Count>0)table.TopItem=table.Items[Math.Min(topIndex,table.Items.Count-1)];
             }finally{
                 table.EndUpdate();
                 populating=false;
@@ -339,11 +370,7 @@ namespace DeathWorkshop
             if(populating || !(e.Item.Tag is AchievementDef def))return;
             if(draftUnlocked[def.Id]==e.Item.Checked)return;
             draftUnlocked[def.Id]=e.Item.Checked;
-            string status=statusFilter.SelectedItem as string??"All";
-            if(status!="All"){
-                RefreshTable();
-                return;
-            }
+            pinnedInView.Add(def.Id);
             populating=true;
             try{
                 e.Item.SubItems[3].Text=ProgressText(def);
@@ -354,16 +381,18 @@ namespace DeathWorkshop
 
         void UnlockAllRows()
         {
-            bool changed=false;
-            foreach(var def in db.Achievements){
-                if(!draftUnlocked[def.Id]){draftUnlocked[def.Id]=true;changed=true;}
-            }
-            if(changed)RefreshTable();
+            int remaining=db.Achievements.Count(a=>!draftUnlocked[a.Id]);
+            if(remaining<=0)return;
+            if(!ConfirmPrompt(this,"Unlock all "+remaining+(remaining==1?" remaining achievement":" remaining achievements")+" across all categories? Unlocked achievements will sync permanently to Steam the next time you load this save in-game.","Unlock all achievements"))return;
+            foreach(var def in db.Achievements)draftUnlocked[def.Id]=true;
+            pinnedInView.Clear();
+            RefreshTable();
         }
 
         void RevertAllAchievements()
         {
             foreach(var def in db.Achievements)draftUnlocked[def.Id]=doc.OpeningAchievementUnlocked(def);
+            pinnedInView.Clear();
             RefreshTable();
         }
 
@@ -378,21 +407,21 @@ namespace DeathWorkshop
                 TextRenderer.MeasureText(sample,table.Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix).Width)+pad;
             int wCat=Measure("Category","General");
             int wProg=Measure("Progress","6,000 \u2192 0 / 6,000");
-            int wTrophy=Measure("Lobby unlock","Obsidian Shielder Trophy");
-            int wAch=Math.Max(Measure("Achievement","A Stake For A Vampire")+(int)Math.Round(24*scale),(int)Math.Round(205*scale));
-            int minCond=(int)Math.Round(220*scale);
+            int wTrophy=Math.Max(Measure("Lobby unlock","Skeleton Trophy"),Measure("Lobby unlock","Obsidian Shielder Trophy")-(int)Math.Round(25*scale));
+            int wAch=Math.Max(Measure("Achievement","A Stake For A Vampire")+(int)Math.Round(36*scale),(int)Math.Round(217*scale));
+            int minCond=(int)Math.Round(235*scale);
             int fixedSum=wAch+wCat+wProg+wTrophy;
             if(available<fixedSum+minCond){
                 int deficit=fixedSum+minCond-available;
-                int trimTrophy=Math.Min(deficit/2,Math.Max(0,wTrophy-(int)Math.Round(115*scale)));
+                int trimTrophy=Math.Min(deficit/2,Math.Max(0,wTrophy-(int)Math.Round(110*scale)));
                 wTrophy-=trimTrophy;deficit-=trimTrophy;
                 int trimProg=Math.Min(deficit/2,Math.Max(0,wProg-(int)Math.Round(115*scale)));
                 wProg-=trimProg;deficit-=trimProg;
-                int trimAch=Math.Min(deficit,Math.Max(0,wAch-(int)Math.Round(160*scale)));
+                int trimAch=Math.Min(deficit,Math.Max(0,wAch-(int)Math.Round(165*scale)));
                 wAch-=trimAch;
                 fixedSum=wAch+wCat+wProg+wTrophy;
             }
-            int wCond=Math.Max((int)Math.Round(160*scale),available-fixedSum);
+            int wCond=Math.Max((int)Math.Round(170*scale),available-fixedSum);
             table.SetColumnWidths(wAch,wCat,wCond,wProg,wTrophy);
         }
 
